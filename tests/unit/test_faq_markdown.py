@@ -269,6 +269,50 @@ class TestFaqMarkdownService(unittest.TestCase):
             self.assertFalse(stale_file.exists())
             self.assertFalse(stale_dir.exists())
 
+    def test_extract_sharepoint_origin_url(self):
+        from src.services.faq_markdown import extract_sharepoint_origin_url
+
+        md = (
+            "# 💿 Formatação na Bancada\n\n"
+            "> **Origem SharePoint:** [Abrir página original](https://ministeriopublicoms.sharepoint.com/sites/dit-manutencao/SitePages/Formatacao.aspx) • Refatorado\n"
+        )
+        self.assertEqual(
+            extract_sharepoint_origin_url(md, fallback_url="https://fallback"),
+            "https://ministeriopublicoms.sharepoint.com/sites/dit-manutencao/SitePages/Formatacao.aspx",
+        )
+        self.assertEqual(
+            extract_sharepoint_origin_url("# Sem link de origem", fallback_url="https://fallback"),
+            "https://fallback",
+        )
+
+    def test_export_markdown_to_standalone_html_has_toc_top_button_and_embedded_images(self):
+        from src.services.faq_markdown import export_markdown_to_standalone_html
+
+        md = (
+            "# Formatação na Bancada\n\n"
+            "## 1. Preparação Física\n\n"
+            "> [!TIP]\n"
+            "> Verifique o cabo de rede.\n\n"
+            "![Cabos](<../../Imagens FAQ/Formatação/cabos.png>)\n\n"
+            "## 2. Comandos\n\n"
+            "```powershell\nGet-ComputerInfo\n```\n"
+        )
+        exported = export_markdown_to_standalone_html(
+            md_text=md,
+            title="Formatação na Bancada",
+            category="Formatação",
+            md_server_rel_url="/sites/dit-manutencao/Shared Documents/Tutoriais-FAQs/Manuais Markdown/formatacao/formatacao_na_bancada.md",
+            image_loader=lambda url, title: "data:image/png;base64,BBBB",
+        )
+        self.assertIn("<!DOCTYPE html>", exported)
+        self.assertIn("☰ Índice", exported)
+        self.assertIn("↑ Topo", exported)
+        self.assertIn('class="toc-drawer"', exported)
+        self.assertIn("1. Preparação Física", exported)
+        self.assertIn('src="data:image/png;base64,BBBB"', exported)
+        self.assertIn("📋 Copiar", exported)
+        self.assertIn("💡 Dica", exported)
+
 
 if __name__ == "__main__":
     unittest.main()

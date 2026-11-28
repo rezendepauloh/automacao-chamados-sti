@@ -30,7 +30,9 @@ from src.services.faq_markdown import (
     extract_markdown_media_references,
     extract_markdown_title,
     extract_sharepoint_folder_rel_path,
+    extract_sharepoint_origin_url,
     extract_sharepoint_site_url,
+    export_markdown_to_standalone_html,
     format_category_name,
     is_html_faq_content,
     mirror_markdown_faqs_to_disk,
@@ -1487,28 +1489,99 @@ def render_faq_page():
             @st.dialog("📖 Leitor de FAQ", width="large")
             def open_faq_modal(faq_id):
                 faq_item = df_faqs[df_faqs['id'] == faq_id].iloc[0]
-                
-                st.markdown("""
+                raw_content = str(faq_item['conteudo']) if faq_item['conteudo'] else ""
+                is_md = bool(raw_content.strip()) and not is_html_faq_content(raw_content)
+
+                # Controle de zoom da fonte do leitor (80% a 150%)
+                if "faq_modal_font_scale" not in st.session_state:
+                    st.session_state["faq_modal_font_scale"] = 100
+                font_scale = int(st.session_state["faq_modal_font_scale"])
+
+                # URL da página Web Part original no SharePoint (extraída do .md com fallback para url do arquivo)
+                sp_open_url = extract_sharepoint_origin_url(raw_content, fallback_url=faq_item.get("url", ""))
+
+                # Pré-baixa imagens em paralelo (se Markdown) para que tanto o leitor quanto o HTML exportado já tenham base64
+                if is_md:
+                    prefetch_markdown_images_parallel(
+                        raw_content,
+                        faq_slug=faq_item.get('titulo', 'Geral'),
+                        md_server_rel_url=faq_item.get('url', ''),
+                    )
+
+                # Cabeçalho do Modal: Título/Categoria à esquerda + Barra de Ações à direita (estilo AmbientesHub)
+                st.subheader(faq_item['titulo'])
+                st.caption(f"📂 Categoria: **{faq_item['tipo_faq']}**")
+
+                tb1, tb2, tb3, tb4, tb5 = st.columns([0.75, 0.85, 0.75, 1.65, 1.65])
+                with tb1:
+                    if st.button("A-", key=f"faq_zoom_out_{faq_id}", width="stretch", help="Diminuir tamanho da fonte"):
+                        st.session_state["faq_modal_font_scale"] = max(80, font_scale - 10)
+                        st.rerun(scope="fragment")
+                with tb2:
+                    if st.button(f"{font_scale}%", key=f"faq_zoom_reset_{faq_id}", width="stretch", help="Restaurar tamanho padrão (100%)"):
+                        st.session_state["faq_modal_font_scale"] = 100
+                        st.rerun(scope="fragment")
+                with tb3:
+                    if st.button("A+", key=f"faq_zoom_in_{faq_id}", width="stretch", help="Aumentar tamanho da fonte"):
+                        st.session_state["faq_modal_font_scale"] = min(150, font_scale + 10)
+                        st.rerun(scope="fragment")
+                with tb4:
+                    if raw_content.strip():
+                        export_html_str = export_markdown_to_standalone_html(
+                            md_text=raw_content,
+                            title=faq_item.get('titulo', 'Tutorial'),
+                            category=faq_item.get('tipo_faq', 'Geral'),
+                            md_server_rel_url=faq_item.get('url', ''),
+                            image_loader=ensure_sharepoint_image_cached,
+                        )
+                        export_fname = f"{slugify_faq_title(faq_item.get('titulo', 'tutorial'))}_offline.html"
+                        st.download_button(
+                            "📦 Exportar HTML",
+                            data=export_html_str.encode("utf-8"),
+                            file_name=export_fname,
+                            mime="text/html",
+                            key=f"faq_export_html_{faq_id}",
+                            width="stretch",
+                            help="Baixar tutorial em HTML autocontido offline com índice lateral, imagens embutidas e botão Voltar ao Topo.",
+                        )
+                    else:
+                        st.button("📦 Exportar HTML", key=f"faq_export_disabled_{faq_id}", width="stretch", disabled=True)
+                with tb5:
+                    if sp_open_url:
+                        st.link_button(
+                            "🔗 SharePoint ↗",
+                            url=sp_open_url,
+                            width="stretch",
+                            help="Abrir página original do SharePoint em nova aba",
+                        )
+
+                font_rem = round(1.05 * (font_scale / 100.0), 3)
+                st.markdown(f"""
                 <style>
-                .faq-container {
+                div[data-testid="stDialog"] .stMarkdown p,
+                div[data-testid="stDialog"] .stMarkdown li {{
+                    font-size: {font_rem}rem !important;
+                    line-height: 1.75;
+                }}
+                .faq-container {{
                     font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
                     color: #e0e0e0;
                     line-height: 1.8;
-                    font-size: 1.05rem;
-                }
-                .faq-container h1, .faq-container h2, .faq-container h3, .faq-container h4 {
+                    font-size: {font_rem}rem;
+                }}
+                .faq-container h1, .faq-container h2, .faq-container h3, .faq-container h4 {{
                     color: #ffffff !important;
                     margin-top: 1.5rem;
                     margin-bottom: 0.75rem;
                     font-weight: 600;
-                }
-                .faq-container p {
+                }}
+                .faq-container p {{
                     margin-bottom: 1rem;
-                    font-size: 1.05rem;
+                    font-size: {font_rem}rem;
                     line-height: 1.8;
-                }
+                }}
                 .faq-container img, .faq-container .sp-image,
-                div[data-testid="stDialog"] .sp-image {
+                div[data-testid="stDialog"] .sp-image {{
                     display: block;
                     margin: 16px auto;
                     max-width: 100%;
@@ -1516,65 +1589,57 @@ def render_faq_page():
                     border-radius: 8px;
                     box-shadow: 0 4px 12px rgba(0,0,0,0.3);
                     border: 1px solid #343541;
-                }
+                }}
                 .faq-container .sp-img-card,
-                div[data-testid="stDialog"] .sp-img-card {
+                div[data-testid="stDialog"] .sp-img-card {{
                     margin: 20px auto;
                     max-width: 100%;
                     text-align: center;
-                }
+                }}
                 .faq-container .sp-caption,
-                div[data-testid="stDialog"] .sp-caption {
+                div[data-testid="stDialog"] .sp-caption {{
                     margin-top: 6px;
                     color: #94a3b8;
                     font-size: 0.88rem;
                     font-style: italic;
-                }
+                }}
                 .faq-container .sp-fallback-msg,
-                div[data-testid="stDialog"] .sp-fallback-msg {
+                div[data-testid="stDialog"] .sp-fallback-msg {{
                     border-radius: 8px;
                     background: rgba(255, 75, 75, 0.08);
                     border: 1px dashed rgba(255, 75, 75, 0.4);
                     padding: 12px;
                     margin: 12px auto;
-                }
-                .faq-container ol, .faq-container ul {
+                }}
+                .faq-container ol, .faq-container ul {{
                     padding-left: 1.5rem;
                     margin-bottom: 1.5rem;
-                }
-                .faq-container li {
+                }}
+                .faq-container li {{
                     margin-bottom: 0.6rem;
                     line-height: 1.8;
-                }
-                .faq-container strong, .faq-container b {
+                }}
+                .faq-container strong, .faq-container b {{
                     color: #f8f9fa !important;
                     font-weight: 700;
-                }
-                .faq-container code {
+                }}
+                .faq-container code {{
                     background-color: #2a2b36;
                     color: #ff4b4b;
                     padding: 2px 6px;
                     border-radius: 4px;
                     font-size: 0.95rem;
-                }
+                }}
                 </style>
                 """, unsafe_allow_html=True)
 
-                st.subheader(faq_item['titulo'])
-                st.caption(f"Categoria: **{faq_item['tipo_faq']}**")
                 st.markdown("---")
-                
-                if faq_item['conteudo'] and str(faq_item['conteudo']).strip():
-                    raw_content = str(faq_item['conteudo'])
-                    if is_html_faq_content(raw_content):
+
+                if raw_content.strip():
+                    if not is_md:
                         parsed_html = parse_sharepoint_content(raw_content, faq_slug=faq_item.get('titulo', 'Geral'))
                         st.markdown(f'<div class="faq-container">{parsed_html}</div>', unsafe_allow_html=True)
                     else:
-                        prefetch_markdown_images_parallel(
-                            raw_content,
-                            faq_slug=faq_item.get('titulo', 'Geral'),
-                            md_server_rel_url=faq_item.get('url', ''),
-                        )
                         rendered_md = render_markdown_for_streamlit(
                             raw_content,
                             faq_title=faq_item.get('titulo', 'Geral'),
@@ -1585,10 +1650,7 @@ def render_faq_page():
                         st.markdown(rendered_md, unsafe_allow_html=True)
                 else:
                     st.info("O conteúdo detalhado deste FAQ ainda não foi sincronizado localmente.")
-                    st.write("Você pode visualizar o tutorial completo diretamente no SharePoint pelo botão abaixo.")
-                    
-                st.markdown("---")
-                st.markdown(f'<a href="{faq_item["url"]}" target="_blank" style="display: inline-block; background-color: #ff4b4b; color: white; text-decoration: none; font-weight: bold; padding: 8px 16px; border-radius: 6px;">🔗 Abrir no SharePoint (Nova Aba) ↗</a>', unsafe_allow_html=True)
+                    st.write("Você pode visualizar o tutorial completo diretamente no SharePoint pelo botão no cabeçalho acima.")
 
             filtered_df = df_faqs.copy()
             if search_query:

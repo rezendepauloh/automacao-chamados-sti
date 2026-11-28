@@ -3,6 +3,7 @@
 Serviço de leitura, deduplicação, resolução de mídias e renderização de FAQs em Markdown (.md)
 armazenados na biblioteca 'Manuais Markdown' do SharePoint Online (ou pasta local em fallback).
 """
+from datetime import datetime
 import html
 import posixpath
 import re
@@ -616,5 +617,313 @@ def mirror_markdown_faqs_to_disk(base_dir: Path, md_items: List[Dict]) -> int:
             pass
 
     return len(written_paths)
+
+
+def extract_sharepoint_origin_url(md_text: str, fallback_url: str = "") -> str:
+    """
+    Extrai o link da página original (Web Part / SitePages) do SharePoint caso conste
+    no cabeçalho do Markdown (ex.: `> **Origem SharePoint:** [Abrir página original](https://...)`).
+    Se não existir, retorna `fallback_url`.
+    """
+    if md_text and isinstance(md_text, str):
+        # Procura nos primeiros 1500 caracteres para ser instantâneo
+        head = md_text[:1500]
+        m = re.search(
+            r'Origem\s+SharePoint\s*:\*?\*?\s*\[[^\]]+\]\((https?://[^)\s]+)\)',
+            head,
+            re.IGNORECASE,
+        )
+        if m:
+            return m.group(1).strip()
+    return fallback_url or ""
+
+
+def _slugify_heading_id(text: str, used_ids: Dict[str, int]) -> str:
+    """Gera um ID de âncora HTML único e amigável para cada título do TOC."""
+    import unicodedata
+    plain = re.sub(r"<[^>]+>", "", text or "")
+    norm = unicodedata.normalize("NFKD", plain).encode("ascii", "ignore").decode("ascii")
+    slug = re.sub(r"[^a-zA-Z0-9]+", "-", norm.lower()).strip("-") or "secao"
+    count = used_ids.get(slug, 0)
+    used_ids[slug] = count + 1
+    return slug if count == 0 else f"{slug}-{count + 1}"
+
+
+def export_markdown_to_standalone_html(
+    md_text: str,
+    title: str,
+    category: str = "Geral",
+    md_server_rel_url: str = "",
+    image_loader: Optional[Callable[[str, str], str]] = None,
+    sp_host: str = DEFAULT_SP_HOST,
+) -> str:
+    """
+    Gera uma página HTML autocontida (offline) inspirada no AmbientesHub:
+    - Topbar fixa com botão `☰ Índice`, título e botão `↑ Topo`;
+    - Drawer lateral com Índice automático (`h1`, `h2`, `h3`) e ScrollSpy;
+    - Imagens embutidas em base64 com Lightbox ao clicar;
+    - Blocos de código com botão `📋 Copiar`, callouts GitHub e tabelas responsivas.
+    """
+    safe_title = html.escape(title or "Tutorial")
+    safe_cat = html.escape(category or "Geral")
+    safe_date = datetime.now().strftime("%d/%m/%Y %H:%M")
+
+    # 1. Pré-processa imagens e vídeos relativos antes da conversão Markdown -> HTML
+    def _replace_img_for_export(match: re.Match) -> str:
+        alt = (match.group(1) or "").strip()
+        raw_target = match.group(2) or match.group(3) or ""
+        img_url = resolve_markdown_media_url(raw_target, md_server_rel_url, sp_host=sp_host)
+        safe_alt = html.escape(alt)
+        b64_src = ""
+        if image_loader and img_url:
+            try:
+                b64_src = image_loader(img_url, title) or ""
+            except Exception:
+                b64_src = ""
+        if b64_src:
+            cap = f"<figcaption>{safe_alt}</figcaption>" if safe_alt else ""
+            return f'\n<figure class="img-card"><img src="{b64_src}" alt="{safe_alt}" />{cap}</figure>\n'
+        if img_url:
+            label = safe_alt or html.escape(Path(unquote(raw_target.strip("<>"))).name)
+            return (
+                f'\n<div class="attach-card"><div class="attach-info">'
+                f'<span class="attach-badge">IMAGEM</span><strong>{label}</strong>'
+                f'</div><a class="attach-btn" href="{img_url}" target="_blank">Abrir no SharePoint ↗</a></div>\n'
+            )
+        return match.group(0)
+
+    def _replace_vid_for_export(match: re.Match) -> str:
+        label = (match.group(1) or "Vídeo Tutorial").strip()
+        raw_target = match.group(2) or match.group(3) or ""
+        ext = Path(unquote(raw_target.strip("<>")).split("?")[0]).suffix.lower()
+        if ext not in VIDEO_EXTENSIONS:
+            return match.group(0)
+        vid_url = resolve_markdown_media_url(raw_target, md_server_rel_url, sp_host=sp_host)
+        safe_label = html.escape(label)
+        return (
+            f'\n<div class="attach-card"><div class="attach-info">'
+            f'<span class="attach-badge">VÍDEO</span><strong>🎬 {safe_label}</strong>'
+            f'</div><a class="attach-btn" href="{vid_url}" target="_blank">Assistir no SharePoint ↗</a></div>\n'
+        )
+
+    prepared = _convert_github_callouts(md_text or "")
+    prepared = _MD_IMAGE_RE.sub(_replace_img_for_export, prepared)
+    prepared = _MD_LINK_RE.sub(_replace_vid_for_export, prepared)
+
+    # 2. Converte Markdown para HTML usando markdown-it-py (ou fallback seguro)
+    try:
+        from markdown_it import MarkdownIt
+        md_engine = MarkdownIt("commonmark", {"html": True, "linkify": False}).enable("table")
+        body_html = md_engine.render(prepared)
+    except Exception:
+        # Fallback minimalista caso markdown-it-py não esteja instalado
+        fallback_lines = []
+        for ln in prepared.splitlines():
+            if ln.startswith("### "):
+                fallback_lines.append(f"<h3>{html.escape(ln[4:])}</h3>")
+            elif ln.startswith("## "):
+                fallback_lines.append(f"<h2>{html.escape(ln[3:])}</h2>")
+            elif ln.startswith("# "):
+                fallback_lines.append(f"<h1>{html.escape(ln[2:])}</h1>")
+            elif ln.strip().startswith("<"):
+                fallback_lines.append(ln)
+            elif ln.strip():
+                fallback_lines.append(f"<p>{html.escape(ln)}</p>")
+        body_html = "\n".join(fallback_lines)
+
+    # 3. Envolve blocos <pre><code>...</code></pre> com card e botão Copiar
+    def _wrap_code_block(m: re.Match) -> str:
+        lang = (m.group(1) or "TEXTO").upper()
+        code_inner = m.group(2)
+        return (
+            f'<div class="code-card"><div class="code-head">'
+            f'<span class="code-lang">{html.escape(lang)}</span>'
+            f'<button type="button" class="copy-btn" onclick="copyCode(this)">📋 Copiar</button>'
+            f'</div><pre><code>{code_inner}</code></pre></div>'
+        )
+
+    body_html = re.sub(
+        r'<pre><code(?:\s+class="language-([^"]+)")?>(.*?)</code></pre>',
+        _wrap_code_block,
+        body_html,
+        flags=re.DOTALL,
+    )
+
+    # 4. Envolve tabelas em .table-wrap para scroll horizontal responsivo
+    body_html = re.sub(r"(<table\b.*?</table>)", r'<div class="table-wrap">\1</div>', body_html, flags=re.DOTALL)
+
+    # 5. Injeta IDs em h1/h2/h3 e constrói o Índice (TOC)
+    toc_entries: List[str] = []
+    used_ids: Dict[str, int] = {}
+
+    def _index_heading(m: re.Match) -> str:
+        level = int(m.group(1))
+        inner = m.group(2)
+        hid = _slugify_heading_id(inner, used_ids)
+        plain_label = html.escape(re.sub(r"<[^>]+>", "", inner).strip())
+        if plain_label:
+            toc_entries.append(f'<a class="toc-item toc-l{level}" href="#{hid}">{plain_label}</a>')
+        return f'<h{level} id="{hid}">{inner}</h{level}>'
+
+    body_html = re.sub(r"<h([1-3])>(.*?)</h\1>", _index_heading, body_html, flags=re.DOTALL)
+    toc_html = "\n".join(toc_entries) if toc_entries else '<div class="toc-empty">Sem seções numeradas</div>'
+
+    return f"""<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>{safe_title} — Bancada STI</title>
+  <style>
+    :root {{ color-scheme: dark; --bg: #0b0f19; --card: #0f172a; --border: #1e293b; --accent: #38bdf8; --text: #e2e8f0; --muted: #94a3b8; }}
+    * {{ box-sizing: border-box; }}
+    html {{ scroll-behavior: smooth; }}
+    body {{ font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); margin: 0; line-height: 1.6; overflow-x: hidden; }}
+    .topbar {{ position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: rgba(15,23,42,0.95); backdrop-filter: blur(8px); border-bottom: 1px solid var(--border); }}
+    .topbar-btn {{ background: #1e293b; color: #f8fafc; border: 1px solid #334155; border-radius: 6px; padding: 6px 11px; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }}
+    .topbar-btn:hover {{ background: #334155; }}
+    .topbar-title {{ flex: 1; min-width: 0; font-size: 14px; font-weight: 600; color: #f8fafc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
+    .layout {{ display: flex; width: 100%; min-height: calc(100vh - 52px); }}
+    .toc-drawer {{ width: 280px; flex-shrink: 0; background: #0d1424; border-right: 1px solid var(--border); padding: 14px 12px; position: sticky; top: 52px; height: calc(100vh - 52px); overflow-y: auto; }}
+    body.toc-collapsed .toc-drawer {{ display: none; }}
+    .toc-header {{ font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); padding: 0 8px 10px; border-bottom: 1px solid var(--border); margin-bottom: 8px; }}
+    .toc-item {{ display: block; padding: 6px 8px; margin: 2px 0; border-radius: 6px; border-left: 3px solid transparent; color: #cbd5e1; text-decoration: none; font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease; }}
+    .toc-item:hover {{ background: #162238; color: var(--accent); }}
+    .toc-item.active {{ background: #1e293b; color: var(--accent); border-left-color: var(--accent); font-weight: 600; }}
+    .toc-l1 {{ font-weight: 700; color: #f8fafc; }}
+    .toc-l2 {{ padding-left: 14px; }}
+    .toc-l3 {{ padding-left: 24px; font-size: 12px; color: var(--muted); }}
+    .toc-empty {{ font-size: 12px; color: var(--muted); padding: 8px; }}
+    .toc-backdrop {{ display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.55); z-index: 35; }}
+    .content-wrap {{ flex: 1; min-width: 0; padding: 20px 18px 40px; }}
+    main {{ max-width: 880px; margin: 0 auto; background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 24px 28px; overflow-wrap: anywhere; }}
+    .meta {{ display: flex; flex-wrap: wrap; gap: 6px 14px; font-family: Consolas, monospace; font-size: 11.5px; color: var(--muted); border-bottom: 1px solid var(--border); padding-bottom: 12px; margin-bottom: 18px; }}
+    h1, h2, h3, h4 {{ color: #f8fafc; margin-top: 1.4em; scroll-margin-top: 68px; line-height: 1.3; }}
+    h1 {{ font-size: 1.65rem; border-bottom: 1px solid #334155; padding-bottom: 8px; margin-top: 0; }}
+    h2 {{ font-size: 1.3rem; color: var(--accent); border-bottom: 1px solid var(--border); padding-bottom: 4px; }}
+    h3 {{ font-size: 1.1rem; color: #93c5fd; }}
+    a {{ color: var(--accent); text-decoration: none; overflow-wrap: anywhere; }}
+    a:hover {{ text-decoration: underline; }}
+    code {{ font-family: Consolas, monospace; background: #1e293b; color: #7dd3fc; padding: 2px 6px; border-radius: 4px; font-size: 0.88em; }}
+    .code-card {{ background: #070b14; border: 1px solid var(--border); border-radius: 8px; margin: 14px 0; overflow: hidden; }}
+    .code-head {{ display: flex; justify-content: space-between; align-items: center; background: #1e293b; padding: 5px 10px; }}
+    .code-lang {{ color: var(--accent); font-family: Consolas, monospace; font-size: 11px; font-weight: 700; }}
+    .copy-btn {{ background: #0f172a; color: #e2e8f0; border: 1px solid #334155; border-radius: 4px; padding: 2px 8px; font-size: 11px; cursor: pointer; }}
+    pre {{ margin: 0; padding: 12px 14px; overflow-x: auto; }}
+    pre code {{ background: transparent; color: var(--text); padding: 0; }}
+    blockquote {{ margin: 14px 0; padding: 10px 14px; border-left: 4px solid var(--accent); background: #0d1526; border-radius: 0 6px 6px 0; color: #cbd5e1; }}
+    .table-wrap {{ overflow-x: auto; margin: 14px 0; border-radius: 6px; }}
+    table {{ width: 100%; border-collapse: collapse; font-size: 0.9rem; }}
+    th, td {{ border: 1px solid #334155; padding: 8px 10px; text-align: left; }}
+    th {{ background: #1e293b; color: #f8fafc; }}
+    tr:nth-child(even) td {{ background: #111827; }}
+    figure.img-card {{ margin: 16px 0; padding: 10px; background: #070b14; border: 1px solid var(--border); border-radius: 8px; text-align: center; }}
+    figure.img-card img {{ max-width: 100%; height: auto; border-radius: 4px; cursor: zoom-in; }}
+    figure.img-card figcaption {{ margin-top: 8px; font-size: 12px; color: var(--muted); }}
+    .attach-card {{ display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 14px 0; padding: 12px 14px; background: #111c32; border: 1px solid #1e3a8a; border-radius: 8px; }}
+    .attach-info {{ flex: 1 1 220px; min-width: 0; }}
+    .attach-badge {{ display: inline-block; background: #1e3a8a; color: #93c5fd; font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 4px; margin-right: 6px; }}
+    .attach-btn {{ display: inline-block; background: #0284c7; color: #f8fafc !important; font-weight: 600; font-size: 13px; padding: 9px 14px; border-radius: 6px; text-decoration: none !important; }}
+    .attach-btn:hover {{ background: #0369a1; }}
+    hr {{ border: 0; border-top: 1px solid var(--border); margin: 18px 0; }}
+    .lightbox {{ display: none; position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,0.9); align-items: center; justify-content: center; padding: 16px; cursor: zoom-out; }}
+    .lightbox.open {{ display: flex; }}
+    .lightbox img {{ max-width: 96vw; max-height: 92vh; border-radius: 6px; }}
+    @media (max-width: 899px) {{
+      .toc-drawer {{ position: fixed; top: 0; left: 0; bottom: 0; height: 100vh; z-index: 40; width: 82vw; max-width: 310px; transform: translateX(-105%); box-shadow: 4px 0 24px rgba(0,0,0,0.5); }}
+      body.toc-mobile-open .toc-drawer {{ transform: translateX(0); }}
+      body.toc-mobile-open .toc-backdrop {{ display: block; }}
+      .content-wrap {{ padding: 12px 10px 32px; }}
+      main {{ padding: 16px 14px; border-radius: 10px; }}
+    }}
+    @media print {{ .topbar, .toc-drawer, .toc-backdrop, .copy-btn, .lightbox {{ display: none !important; }} body {{ background: #fff; color: #111; }} main {{ background: #fff; border: 0; padding: 0; }} }}
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <button type="button" class="topbar-btn" id="btnToggleToc" aria-label="Abrir ou ocultar índice">☰ Índice</button>
+    <div class="topbar-title">{safe_title}</div>
+    <button type="button" class="topbar-btn" onclick="window.scrollTo({{top:0,behavior:'smooth'}})">↑ Topo</button>
+  </header>
+  <div class="toc-backdrop" id="tocBackdrop"></div>
+  <div class="layout">
+    <aside class="toc-drawer" id="tocDrawer" aria-label="Índice do documento">
+      <div class="toc-header">📑 Seções do Tutorial</div>
+      {toc_html}
+    </aside>
+    <div class="content-wrap">
+      <main>
+        <div class="meta"><span>📂 {safe_cat}</span><span>🕒 Exportado em {safe_date}</span></div>
+        {body_html}
+      </main>
+    </div>
+  </div>
+  <div class="lightbox" id="imgLightbox" onclick="this.classList.remove('open')"><img id="imgLightboxTarget" alt="" /></div>
+  <script>
+    (function () {{
+      const btn = document.getElementById('btnToggleToc');
+      const backdrop = document.getElementById('tocBackdrop');
+      const drawer = document.getElementById('tocDrawer');
+      const isMobile = () => window.innerWidth < 900;
+      btn.addEventListener('click', () => {{
+        if (isMobile()) document.body.classList.toggle('toc-mobile-open');
+        else document.body.classList.toggle('toc-collapsed');
+      }});
+      backdrop.addEventListener('click', () => document.body.classList.remove('toc-mobile-open'));
+      drawer.querySelectorAll('a.toc-item').forEach(a => a.addEventListener('click', () => {{
+        const targetId = (a.getAttribute('href') || '').replace(/^#/, '');
+        if (targetId) setActiveToc(targetId, false);
+        if (isMobile()) document.body.classList.remove('toc-mobile-open');
+      }}));
+      const headings = Array.from(document.querySelectorAll('main h1[id], main h2[id], main h3[id]'));
+      const tocLinks = Array.from(drawer.querySelectorAll('a.toc-item[href^="#"]'));
+      let lastActiveId = '';
+      function setActiveToc(id, autoScroll) {{
+        if (!id || id === lastActiveId) return;
+        lastActiveId = id;
+        tocLinks.forEach(link => {{
+          const isMatch = link.getAttribute('href') === '#' + id;
+          link.classList.toggle('active', isMatch);
+          if (isMatch && autoScroll && !document.body.classList.contains('toc-collapsed')) {{
+            const top = link.offsetTop;
+            if (top < drawer.scrollTop || top + link.offsetHeight > drawer.scrollTop + drawer.clientHeight) {{
+              link.scrollIntoView({{ behavior: 'smooth', block: 'nearest' }});
+            }}
+          }}
+        }});
+      }}
+      function updateActiveSection() {{
+        if (!headings.length || !tocLinks.length) return;
+        const scrollY = window.scrollY || document.documentElement.scrollTop;
+        const docHeight = document.documentElement.scrollHeight;
+        let currentId = headings[0].id;
+        if (scrollY + window.innerHeight >= docHeight - 15) {{
+          currentId = headings[headings.length - 1].id;
+        }} else {{
+          for (let i = 0; i < headings.length; i++) {{
+            if (headings[i].getBoundingClientRect().top <= 110) currentId = headings[i].id;
+            else break;
+          }}
+        }}
+        setActiveToc(currentId, true);
+      }}
+      window.addEventListener('scroll', updateActiveSection, {{ passive: true }});
+      window.addEventListener('resize', updateActiveSection, {{ passive: true }});
+      updateActiveSection();
+      document.querySelectorAll('figure.img-card img').forEach(img => {{
+        img.addEventListener('click', () => {{
+          document.getElementById('imgLightboxTarget').src = img.src;
+          document.getElementById('imgLightbox').classList.add('open');
+        }});
+      }});
+    }})();
+    function copyCode(btn) {{
+      const code = btn.closest('.code-card').querySelector('code').innerText;
+      if (navigator.clipboard) navigator.clipboard.writeText(code).then(() => {{ btn.textContent = '✅ Copiado'; setTimeout(() => btn.textContent = '📋 Copiar', 1500); }});
+    }}
+  </script>
+</body>
+</html>"""
+
 
 
