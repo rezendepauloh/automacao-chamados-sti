@@ -49,8 +49,16 @@ flowchart TD
 - **Critério de Aceite:** 100% de sucesso na suíte de testes (0 falhas, 0 erros).
 
 ### 4️⃣ Atualizar as Documentações (Sincronização & Persistência)
-- Refletir imediatamente nos arquivos de documentação (`AGENTS.md`, `README.md`, docstrings de módulos e `.env.example`) quaisquer adições de variáveis de ambiente, novas tabelas, parâmetros de algoritmos ou rotas.
-- Manter o resumo de contexto e diretrizes arquiteturais atualizados.
+- Refletir imediatamente nos arquivos de documentação (`AGENTS.md`, `README.md`, `Docs/`, docstrings de módulos e `.env.example`) quaisquer adições de variáveis de ambiente, novas tabelas, parâmetros de algoritmos, flags CLI ou rotas.
+- Manter o resumo de contexto, árvores de diretórios e referências `<!-- doc-ref: caminho/arquivo::simbolo -->` sincronizados.
+
+### ✅ Definition of Done (DoD)
+Antes de encerrar qualquer tarefa, o agente **DEVE** cumprir todos os critérios abaixo:
+- **Permissões de Scripts:** Garantir permissão executável (`chmod +x`) em novos scripts shell/CLI, quando aplicável.
+- **Suíte de Testes Verde:** Executar a suíte completa (`docker exec bancada_streamlit_app python tests/run_all.py` ou `python3 tests/run_all.py` em CI/sandbox) com **0 falhas e 0 erros** (incluindo a barreira automática *Docs as Code* em `tests/integration/test_docs_as_code.py`).
+- **Sincronia de Guias (`doc-ref`):** Se o `git diff` alterou comportamento visível, assinaturas ou flags, executar `rg 'doc-ref:' Docs/` e atualizar os guias impactados.
+- **Auditoria de Workspace:** Conferir `git status -sb` e `git diff --stat` antes de responder ao usuário.
+- **Política de Git Estrita:** **Nunca executar `git commit` nem `git push` automaticamente** — sempre aguardar solicitação explícita do usuário.
 
 ---
 
@@ -59,21 +67,21 @@ flowchart TD
 ```
 automacao-chamados-sti/
 ├── 00-iniciar.cmd              # Inicializador rápido para ambiente Windows
-├── 00-iniciar.sh               # Inicializador para Linux / WSL (Docker Compose + QR Code)
-├── AGENTS.md                   # Diretrizes universais para agentes autônomos (este arquivo)
+├── 00-iniciar.sh               # Inicializador CLI Linux / WSL (Docker Compose, testes e --deploy)
+├── AGENTS.md                   # Diretrizes universais e Definition of Done (este arquivo)
 ├── Dockerfile                  # Container Python 3.11-slim com Playwright, spaCy e deps
-├── docker-compose.yml          # Orquestração do app Streamlit (8501) e PostgreSQL (5432)
+├── docker-compose.yml          # Orquestração: web (8501), api (8510), db (5432) e evolution-api (8080)
 ├── dashboard.py                # Ponto de entrada do dashboard web Streamlit
-├── init.py                     # Inicializador Python com banner, QR code e checagem de portas
+├── init.py                     # Inicializador Python com banner, QR code, bootstrap BD e Cron Daemon
 ├── orquestrador.py             # Pipeline ETL de chamados (Scraper OTRS/CitSmart -> IA -> BD)
 ├── requirements.txt            # Dependências Python gerenciadas
 │
-├── Docs/                       # 📚 Central Unificada de Documentação Técnica
+├── Docs/                       # 📚 Central Unificada de Documentação Técnica (governada por Docs as Code)
 │   ├── README.md               # Índice mestre navegável com hyperlinks
-│   ├── arquitetura/            # Decisões de engenharia, modelagem DB, IA, segurança e PowerShell
-│   ├── guias/                  # Manuais operacionais, deploy Docker, esteira, bancada e utilitários
-│   ├── testes/                 # Documentação da suíte de testes e mocks universais
-│   └── issues/                 # Backlog oficial, marcos entregues e roadmap do projeto
+│   ├── arquitetura/            # Dossiê, DB híbrido, IA, segurança, PowerShell, API REST e enriquecimento
+│   ├── guias/                  # Deploy Docker/WSL, esteira, bancada/DMP, cron, OXE, FAQs Markdown e utilitários
+│   ├── testes/                 # Manual da suíte de testes, mocks portáteis e barreira Docs as Code
+│   └── issues/                 # Backlog oficial, marcos entregues, roadmap e histórico de sprints
 │
 ├── data/                       # 📦 Diretório centralizado de dados (volume Docker ./data:/app/data)
 │   ├── 01 - Dados Brutos/      # Coletas brutas (OTRS, CitSmart, OXE, SCCM, Unidades)
@@ -83,61 +91,84 @@ automacao-chamados-sti/
 │   └── chamados.db             # Opcional: criado sob demanda apenas em fallback SQLite (DB_TYPE=sqlite)
 │
 ├── src/
+│   ├── auth.py                 # Autenticação RBAC, lockout anti-brute-force e tokens assinados
 │   ├── config.py               # Configurações, logging, resolução de planilhas e ensure_project_directories()
 │   ├── crypto_utils.py         # Criptografia simétrica Fernet com fallback transparente
-│   ├── tag_classifier.py       # Pipeline de IA: spaCy batch, modelo campeão LinearSVC e GridSearchCV
+│   ├── preprocess_chamados.py  # Higienização e consolidação de chamados OTRS/CitSmart
+│   ├── preprocess_oxe.py       # Normalização dos dados brutos da Central Telefônica OXE
+│   ├── salvar_senha.py         # Assistente CLI do cofre de credenciais
+│   ├── tag_classifier.py       # Pipeline de IA: spaCy batch, modelo campeão LinearSVC e --tune (GridSearchCV)
+│   ├── terminal.py             # Cores ANSI e impressão bufferless no terminal
 │   │
-│   ├── database/               # Camada DAO híbrida (PostgreSQL padrão / SQLite fallback)
-│   │   ├── bootstrap.py        # Inicialização automática e idempotente de todas as tabelas/índices/seeds
-│   │   ├── connection.py       # Gerenciador de conexão com pool (get_db_connection)
-│   │   ├── tickets_db.py       # Persistência e consultas de chamados
-│   │   ├── cron_db.py          # Gestão de agendamentos de tarefas do Cron Daemon
-│   │   ├── ad_db.py            # Cache de dados do Active Directory
-│   │   ├── garantia_db.py      # Gestão de garantias de hardware
-│   │   ├── ramais_db.py        # Cadastro e busca rápida de ramais
-│   │   ├── sccm_db.py          # Dados integrados de inventário SCCM/MECM
-│   │   └── ...                 # Demais módulos DAO por domínio
-│   │
-│   ├── scrapers/               # Motores de coleta web unificados (Requests + Playwright)
-│   │   ├── otrs_scraper_fast.py# Coletor HTTP veloz via requests + BeautifulSoup
-│   │   ├── citsmart_scraper.py # Coletor automatizado via Playwright Chromium
-│   │   ├── sharepoint_downloader.py # Downloader híbrido ultrarrápido (requests em cache + Playwright)
-│   │   └── ...                 # Scrapers de plantões, ramais, unidades, OXE, PaperCut e FAQs
-│   │
-│   ├── services/
-│   │   ├── cron_scheduler.py   # Daemon de agendamento em segundo plano (tarefas periódicas)
-│   │   ├── faq_markdown.py     # Leitura, deduplicação, resolução de mídias e renderização de FAQs em Markdown (.md)
-│   │   └── ticket_enrichment.py# Enriquecimento em cascata (sAMAccountName, IP, Hostname, datas BR)
-│   │
-│   ├── api/                    # API REST ASGI (Starlette + Uvicorn + Pydantic) em container isolado
+│   ├── api/                    # API REST ASGI (Starlette + Uvicorn + Pydantic v2) em container isolado
 │   │   ├── app.py              # Rotas /health, /openapi.json, /docs e /api/v1/*
 │   │   ├── security.py         # Autenticação Fail-Closed (X-API-Key/Bearer) e Rate Limiter
 │   │   ├── schemas.py          # Validação Pydantic v2 para leitura e edição
 │   │   ├── service.py          # Consultas e mutações parametrizadas (PostgreSQL/SQLite)
 │   │   └── openapi.py          # Especificação OpenAPI 3.0.3 e Swagger UI
 │   │
-│   ├── tabs/                   # Abas modulares da interface Streamlit
-│   │   ├── chamados.py         # Visualização, filtros e triagem de chamados
-│   │   ├── configuracoes.py    # Configurações do sistema, credenciais, cron e métricas da IA
-│   │   ├── redistribuicao.py   # Gestão de máquinas, baixas, doações e termos
-│   │   ├── sccm.py             # Consulta de estações e software via SCCM
-│   │   ├── plantoes.py         # Escala de sobreaviso e plantão de TI
-│   │   └── ...                 # Demais abas funcionais
+│   ├── components/             # Componentes visuais reutilizáveis Streamlit (7 módulos)
+│   │   ├── calendar.py         # FullCalendar v6 unificado
+│   │   ├── dmp_patrimonio_report.py # Cruzamento multi-origem e relatório consolidado DMP
+│   │   ├── header.py           # Cabeçalho e sessão autenticada
+│   │   ├── metric_cards.py     # Cards de indicadores
+│   │   ├── pagination.py       # Paginação de listas e DataFrames
+│   │   ├── status_banner.py    # Banners de status e expander de logs persistentes
+│   │   └── subtabs.py          # Navegação por subabas
 │   │
-│   └── scripts_powershell/     # Automações remotas (Analisador, Perfis, Limpeza, etc.)
+│   ├── database/               # Camada DAO híbrida (PostgreSQL padrão / SQLite fallback — 22 módulos)
+│   │   ├── bootstrap.py        # Inicialização automática e idempotente de todas as tabelas/índices/seeds
+│   │   ├── connection.py       # Gerenciador de conexão com pool (get_connection)
+│   │   ├── tickets_db.py       # Persistência e consultas de chamados
+│   │   ├── cron_db.py          # Gestão de 18 agendamentos padrão e logs do Cron Daemon
+│   │   ├── ad_db.py            # Cache de dados do Active Directory
+│   │   ├── central_db.py       # Dados da Central Telefônica OXE
+│   │   ├── donations_db.py     # Doações incrementais, baixas e entregas_dmp
+│   │   ├── garantia_db.py      # Gestão de garantias de hardware
+│   │   ├── ramais_db.py        # Cadastro e busca rápida de ramais
+│   │   ├── sccm_db.py          # Dados integrados de inventário SCCM/MECM
+│   │   └── ...                 # Demais módulos DAO por domínio
+│   │
+│   ├── scrapers/               # Motores de coleta web unificados (Requests + Playwright)
+│   │   ├── otrs_scraper_fast.py# Coletor HTTP veloz via requests + BeautifulSoup com retry automático
+│   │   ├── citsmart_scraper.py # Coletor automatizado via Playwright Chromium (fila + comentários)
+│   │   ├── sharepoint_downloader.py # Downloader híbrido ultrarrápido (requests em cache + Playwright)
+│   │   └── ...                 # Scrapers de plantões, ramais, unidades, OXE, PaperCut e FAQs
+│   │
+│   ├── services/               # Serviços corporativos e workers em segundo plano
+│   │   ├── cron_scheduler.py   # Daemon de agendamento em segundo plano (tarefas periódicas)
+│   │   ├── faq_markdown.py     # Leitura, deduplicação, mídias e exportação HTML standalone de FAQs (.md)
+│   │   ├── ticket_enrichment.py# Enriquecimento em cascata (sAMAccountName, IP, Hostname, datas BR)
+│   │   ├── ad_ldap_service.py  # Integração Active Directory via LDAPv3
+│   │   ├── sccm_service.py     # Integração WMI/CIM e importação de inventário SCCM
+│   │   ├── ics_export.py       # Exportação e publicação de calendário .ics RFC 5545
+│   │   ├── evolution_client.py # Cliente fail-closed Evolution API (WhatsApp)
+│   │   └── member_matcher.py   # Matching determinístico de membros da equipe
+│   │
+│   ├── syncs/                  # Workers desacoplados de sincronização (11 módulos)
+│   ├── tabs/                   # 20 abas modulares da interface Streamlit
+│   ├── protocol_handler/       # Disparador Windows bancada:// (bancada-launcher.ps1 + .reg/.cmd)
+│   └── scripts_powershell/     # Automações remotas (Analisador, Manutenção, Perfis, AD/SCCM, sccm_sync)
 │
-├── tests/                      # Suíte de testes automatizados
+├── tests/                      # Suíte de testes automatizados (portátil Docker + CI/sandbox)
 │   ├── run_all.py              # Runner mestre de validação de 100% dos testes
-│   ├── test_helpers.py         # Mocks universais seguros para isolamento de testes
-│   ├── unit/                   # Testes unitários (banco, IA, criptografia, senhas)
-│   ├── integration/            # Testes de integração (rotas, calendários ICS, env)
-│   ├── components/             # Testes de componentes Streamlit
-│   ├── scripts/                # Testes de integridade de scripts PowerShell
+│   ├── test_helpers.py         # Mocks universais e flags HAS_REAL_* para portabilidade
+│   ├── unit/                   # Testes unitários (banco, IA, criptografia, API, OXE, FAQ, orquestrador)
+│   ├── integration/            # Testes de integração (ICS, Docker, .env e barreira Docs as Code)
+│   ├── components/             # Testes de componentes e caches Streamlit
+│   ├── scripts/                # Testes de integridade de scripts PowerShell e deploy
 │   └── services/               # Testes dos workers de serviço (Cron Daemon)
 │
 └── util/
+    ├── arquivos/               # Conversor PDF -> PNG (converter_pdf.py)
+    ├── deploy/                 # Migração inicial WSL -> WSL (migrar_para_producao.sh)
+    ├── diagnosticos/           # Inspeção de datas e validação JSON FullCalendar
+    ├── limpeza_banco/          # Limpeza de chamados, impressoras, plantões e localidades NaN
     ├── migracoes/              # Scripts de migração de schema e dados (SQLite -> PostgreSQL)
-    └── comparar_scrapers.py    # Benchmark comparativo de performance entre scrapers
+    ├── rede_firewall/          # Configuração portproxy/firewall Windows para WSL2
+    ├── comparar_scrapers.py    # Benchmark comparativo OTRS Fast vs legado
+    ├── comparar_sharepoint_downloaders.py # Benchmark do downloader híbrido SharePoint
+    └── schema_sqlite.sql       # Schema SQLite de referência
 ```
 
 ---
@@ -150,6 +181,16 @@ automacao-chamados-sti/
   ```bash
   docker exec bancada_streamlit_app python <caminho_do_script>
   ```
+
+### 📚 Barreira Automática de Documentação ("Docs as Code") (`tests/integration/test_docs_as_code.py`)
+A suíte de testes integra automaticamente a barreira `TestDocsAsCodeGovernance`, que **falha imediatamente** se detectar qualquer desvio entre código e documentação:
+- **Zero arquivos órfãos em `Docs/`:** Todo `.md` criado em `Docs/` deve estar linkado em `Docs/README.md` **e** em `README.md`.
+- **Cobertura de inventário:** Todos os arquivos `tests/**/test_*.py` devem constar em `Docs/testes/suite_de_testes_automatizados.md`, e novos módulos de `src/` ou utilitários em `util/` devem constar na documentação principal (`README.md`, `AGENTS.md` ou guias em `Docs/`).
+- **Links relativos válidos:** Nenhum link Markdown relativo quebrado em `README.md`, `AGENTS.md` ou `Docs/**/*.md` (blocos de código e caminhos gitignored/runtime são ignorados).
+- **Título `# H1` obrigatório:** Todo `.md` dentro de `Docs/` deve possuir um título `# H1` válido.
+- **Sincronia de `.env.example`:** Toda variável de ambiente de configuração lida no código deve estar documentada no `.env.example` (com placeholder vazio ou genérico — jamais segredos reais).
+- **Rastreabilidade por `<!-- doc-ref: caminho/arquivo::simbolo -->`:** Toda referência em Markdown é validada contra o código via **AST** (em Python) e **regex** (em Bash/PowerShell/Rust/JS e outras linguagens). Ao alterar código coberto, consulte `rg 'doc-ref:' Docs/` para atualizar os guias vinculados.
+- **Flags CLI sincronizadas:** Toda flag `--flag` de `00-iniciar.sh`, `src/tag_classifier.py` ou `orquestrador.py`/`init.py` deve estar documentada no `README.md`.
 
 ### 🧠 Inteligência Artificial & Pipeline de Classificação (`src/tag_classifier.py`)
 - **Pré-processamento spaCy em Lote:** Utilizar `clean_texts_batch` com `nlp.pipe(batch_size=256, n_process=1)` e pipes de parser/ner desativados (`disable=["parser", "ner"]`) para máxima velocidade.
@@ -197,6 +238,8 @@ automacao-chamados-sti/
 | Objetivo | Comando |
 | :--- | :--- |
 | **Rodar Toda a Suíte de Testes** | `docker exec bancada_streamlit_app python tests/run_all.py` |
+| **Rodar Barreira Docs as Code** | `docker exec bancada_streamlit_app python -m unittest tests/integration/test_docs_as_code.py` |
+| **Rastrear Guias por `doc-ref`** | `rg 'doc-ref:' Docs/` |
 | **Rodar Testes de Segurança & Hardening** | `docker exec bancada_streamlit_app python -m unittest tests/unit/test_security_hardening.py` |
 | **Rodar Testes da IA Campeã** | `docker exec bancada_streamlit_app python -m unittest tests/unit/test_ml_champion_pipeline.py` |
 | **Rodar o Orquestrador de Chamados** | `docker exec bancada_streamlit_app python orquestrador.py` |

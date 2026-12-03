@@ -190,7 +190,7 @@ def generate_ics_calendar(events: List[Dict[str, Any]], calendar_name: str = "Ba
         full_description = "\n".join(desc_parts)
 
         # Inicia o bloco do evento
-        domain_suffix = os.getenv("AD_EMAIL").strip().lstrip("@")
+        domain_suffix = (os.getenv("AD_EMAIL") or "local").strip().lstrip("@") or "local"
         lines.append("BEGIN:VEVENT")
         lines.append(f"UID:{ev_id}@bancada-sti.{domain_suffix}")
         lines.append(f"DTSTAMP:{now_utc}")

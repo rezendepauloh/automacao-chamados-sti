@@ -1,7 +1,13 @@
 # Automação Remota, PowerShell e Integração SCCM/WMI
 
-> **Diretório:** [`src/scripts_powershell/`](../../src/scripts_powershell/)  
+> **Diretório:** [`src/scripts_powershell/`](../../src/scripts_powershell/) | [`src/protocol_handler/`](../../src/protocol_handler/)  
+> **Interface Streamlit:** [`src/tabs/scripts_automacao.py`](../../src/tabs/scripts_automacao.py) | [`src/tabs/sccm.py`](../../src/tabs/sccm.py)  
 > **Testes de Integridade:** [`tests/scripts/test_scripts.py`](../../tests/scripts/test_scripts.py)
+
+<!-- doc-ref: src/services/sccm_service.py::execute_sccm_cim_query -->
+<!-- doc-ref: src/services/sccm_service.py::sync_all_sccm -->
+<!-- doc-ref: src/protocol_handler/bancada-launcher.ps1 -->
+<!-- doc-ref: src/scripts_powershell/sccm_sync.ps1 -->
 
 ---
 
@@ -15,15 +21,8 @@ O Sistema Bancada STI possui um ecossistema integrado para diagnósticos avança
 
 Para que o analista clique em um botão na interface do Streamlit e a estação abra uma janela nativa do PowerShell executando a tarefa selecionada:
 
-1. O instalador de protocolo do Windows registra a chave de registro:
-   ```reg
-   [HKEY_CLASSES_ROOT\bancada]
-   @="URL:Protocolo Bancada STI"
-   "URL Protocol"=""
-   [HKEY_CLASSES_ROOT\bancada\shell\open\command]
-   @="powershell.exe -ExecutionPolicy Bypass -File \"C:\\Bancada\\Launcher.ps1\" \"%1\""
-   ```
-2. O launcher faz o parsing do URI (ex: `bancada://analisador?ip=10.111.64.50`) e dispara o script correspondente com privilégios adequados.
+1. O instalador [`src/protocol_handler/instalar_disparador_windows.cmd`](../../src/protocol_handler/instalar_disparador_windows.cmd) e o registro [`src/protocol_handler/instalar_protocolo_bancada.reg`](../../src/protocol_handler/instalar_protocolo_bancada.reg) registram a chave de registro do protocolo `bancada://` apontando para [`src/protocol_handler/bancada-launcher.ps1`](../../src/protocol_handler/bancada-launcher.ps1).
+2. O launcher faz o parsing do URI (ex: `bancada://cmrc/HOSTNAME`, `bancada://rdp/HOSTNAME`, `bancada://explorer/HOSTNAME`, `bancada://ping/HOSTNAME`) e dispara a ferramenta nativa com validação estrita de argumentos.
 
 ---
 
@@ -31,11 +30,13 @@ Para que o analista clique em um botão na interface do Streamlit e a estação 
 
 | Script | Função Principal |
 | :--- | :--- |
-| **`Analisador.ps1`** | Coleta diagnóstico completo da estação de trabalho remota (hardware, SMART de discos, uso de CPU/RAM, portas abertas, processos travados) |
-| **`GeradorHtml.ps1`** | Converte os logs e relatórios de auditoria coletados em um painel HTML interativo |
-| **`LimpezaEstacao.ps1`** | Limpeza remota de diretórios temporários (`%temp%`, `C:\Windows\Temp`), caches de navegadores e logs órfãos |
-| **`RemoverUsuariosLocais.ps1`** | Expurgo de perfis de usuários locais antigos ou órfãos para liberação de espaço em disco |
-| **`sccm_sync.ps1`** | Consulta o banco de inventário do SCCM/MECM via WMI e sincroniza workstations ativas |
+| **[`analisador/Analisador.ps1`](../../src/scripts_powershell/analisador/Analisador.ps1)** | Coleta diagnóstico completo da estação de trabalho remota (hardware, SMART de discos, uso de CPU/RAM, portas abertas, processos travados) |
+| **[`analisador/GeradorHtml.ps1`](../../src/scripts_powershell/analisador/GeradorHtml.ps1)** | Converte os logs e relatórios de auditoria coletados em um painel HTML interativo |
+| **[`analisador/Mapeamentos.ps1`](../../src/scripts_powershell/analisador/Mapeamentos.ps1)** | Mapeia unidades de rede, impressoras e perfis instalados durante a auditoria |
+| **[`manutencao/Manutencao.ps1`](../../src/scripts_powershell/manutencao/Manutencao.ps1)** | Limpeza remota de diretórios temporários (`%temp%`, `C:\Windows\Temp`), Prefetch, Lixeira e otimização de disco |
+| **[`perfis/RemoverUsuarios.ps1`](../../src/scripts_powershell/perfis/RemoverUsuarios.ps1)** | Expurgo de perfis de usuários locais antigos ou órfãos em `C:\Users` para liberação de espaço em disco |
+| **[`remover_ad_sccm/remover_computador_ad_sccm.ps1`](../../src/scripts_powershell/remover_ad_sccm/remover_computador_ad_sccm.ps1)** | Descomissionamento controlado de estações no Active Directory e SCCM/MECM |
+| **[`sccm_sync.ps1`](../../src/scripts_powershell/sccm_sync.ps1)** | Consulta o banco de inventário do SCCM/MECM via WMI/CIM e sincroniza workstations ativas |
 
 ---
 
@@ -52,7 +53,7 @@ O Windows PowerShell legado (versão 5.1 integrada ao Windows 10 e 11) interpret
 ## 📡 5. Integração com SCCM / WMI
 
 Para localização física hiperprecisa de chamados abertos:
-- O sistema consulta o servidor SCCM (System Center Configuration Manager) via WMI.
-- Cruza o nome da máquina ou login do usuário com a tabela de inventário.
+- O sistema consulta o servidor SCCM (System Center Configuration Manager) via WMI/CIM (`src/services/sccm_service.py`).
+- Cruza o nome da máquina ou login do usuário com a tabela de inventário (`sccm_cache_devices`, `sccm_cache_users`).
 - Obtém o endereço IPv4 ativo e calcula a máscara CIDR para identificar a promotoria/sala física exata.
 

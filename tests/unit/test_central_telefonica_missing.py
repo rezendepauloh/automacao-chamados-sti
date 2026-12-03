@@ -7,13 +7,13 @@ na aba Central Telefônica (OXE) — `src/tabs/central_telefonica.py`.
 import sys
 import unittest
 from pathlib import Path
-import pandas as pd
 
 ROOT_DIR = Path(__file__).resolve().parent.parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 import tests.test_helpers  # noqa: F401
+import pandas as pd
 from src.tabs.central_telefonica import (
     MISSING_EXTENSION_CATEGORY,
     MISSING_EXTENSION_DISPLAY_NAME,

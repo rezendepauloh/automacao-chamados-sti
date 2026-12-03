@@ -12,16 +12,16 @@ Valida:
 import sys
 import unittest
 from pathlib import Path
-import pandas as pd
-from sklearn.pipeline import Pipeline
-from sklearn.svm import LinearSVC
-from sklearn.feature_extraction.text import TfidfVectorizer
 
 ROOT_DIR = Path(__file__).resolve().parent.parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-import tests.test_helpers
+import tests.test_helpers as _th
+import pandas as pd
+from sklearn.pipeline import Pipeline
+from sklearn.svm import LinearSVC
+from sklearn.feature_extraction.text import TfidfVectorizer
 from src.tag_classifier import (
     clean_texts_batch,
     clean_text,
@@ -36,6 +36,8 @@ class TestMLChampionPipeline(unittest.TestCase):
 
     def test_champion_pipeline_hyperparameters(self):
         """Valida se o modelo campeão utiliza os hiperparâmetros exatos validados no GridSearchCV."""
+        if not (_th.HAS_REAL_SKLEARN and _th.HAS_REAL_PANDAS):
+            self.skipTest("scikit-learn/pandas reais não instalados neste ambiente sandbox/CI")
         # Cria pequeno dataset sintético para instanciar o pipeline
         df_dummy = pd.DataFrame({
             "Descrição_Limpa": [
@@ -71,6 +73,8 @@ class TestMLChampionPipeline(unittest.TestCase):
 
     def test_clean_texts_batch_fast_spacy(self):
         """Valida que o processamento em lote do spaCy lematiza e preserva termos de TI."""
+        if not _th.HAS_REAL_SPACY_PT_MODEL:
+            self.skipTest("Modelo offline spaCy 'pt_core_news_sm' não disponível em cache neste ambiente")
         sample_texts = [
             "Computador com problema no SSD e na memória RAM.",
             "Troca de TONER na impressora Samsung 10.111.64.59.",
@@ -115,6 +119,8 @@ class TestMLChampionPipeline(unittest.TestCase):
 
     def test_champion_model_fit_and_prediction_accuracy(self):
         """Valida o treinamento rápido e a capacidade de predição do modelo campeão."""
+        if not (_th.HAS_REAL_SKLEARN and _th.HAS_REAL_PANDAS):
+            self.skipTest("scikit-learn/pandas reais não instalados neste ambiente sandbox/CI")
         df_train_synthetic = pd.DataFrame({
             "Descrição_Limpa": [
                 "troca de toner impressora papel atolado",

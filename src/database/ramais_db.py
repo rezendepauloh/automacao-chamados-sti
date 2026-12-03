@@ -161,7 +161,8 @@ def get_ramais_config() -> dict:
     rows = cursor.fetchall()
     conn.close()
     config = {k: v for k, v in rows}
-    portal_base = f"https://www.{os.getenv('AD_EMAIL').strip().lstrip('@')}"
+    _portal_domain = (os.getenv("AD_EMAIL") or "").strip().lstrip("@")
+    portal_base = f"https://www.{_portal_domain}" if _portal_domain else ""
     return {
         "Interior": config.get("url_interior", f"{portal_base}/anexo/MTMzMDYxNDI3NTAwODYzMjkwNDNmYmI5MGYwYjU2ZGE5ZWI5M2ZmN2EwMTQxLTA0MQ"),
         "Capital / PGJ": config.get("url_capital", f"{portal_base}/anexo/MTMzMDYxNDE2ODMwOGI3MjcxZWQ2YzhkYjYyODkwOGFlMDRjNTUzYWFmY2ZhLTA0MQ")

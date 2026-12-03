@@ -48,6 +48,9 @@ services:
       - ./.env.example:/app/.env.example
       - ./.gitignore:/app/.gitignore:ro
       - ./docker-compose.yml:/app/docker-compose.yml:ro
+      - ./Docs:/app/Docs:ro
+      - ./README.md:/app/README.md:ro
+      - ./AGENTS.md:/app/AGENTS.md:ro
       - ./tests:/app/tests
       - ./util:/app/util
     healthcheck:

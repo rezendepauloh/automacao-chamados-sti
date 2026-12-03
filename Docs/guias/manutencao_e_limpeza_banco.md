@@ -33,24 +33,28 @@ Em casos de importação corrompida de CSVs do PaperCut ou sincronização trunc
 docker exec bancada_streamlit_app python util/limpeza_banco/limpar_impressoras.py
 ```
 
+### Resetar Tabela de Plantões (`limpar_plantoes.py`):
+```bash
+docker exec bancada_streamlit_app python util/limpeza_banco/limpar_plantoes.py
+```
+
 ### Resetar via SQL Direto no PostgreSQL:
 ```bash
-docker exec -i bancada_postgres_db psql -U bancada_user -d bancada_mpms -c "TRUNCATE impressoras CASCADE;"
+docker exec -i bancada_postgres_db psql -U bancada_user -d chamados -c "TRUNCATE impressoras CASCADE;"
 ```
 
 ---
 
 ## 🧼 4. Sanitização de Valores `NaN` e Localidades Nulas
 
-Se houver registros antigos com string `"nan"` ou `"não encontrado"` gravados nas colunas `unidade`, `cidade_predio` ou `localidade_fisica`, execute a rotina de saneamento para normalizá-los como `NULL` ou vazio:
+Se houver registros antigos com string `"nan"` ou `"não encontrado"` gravados nas colunas `unidade`, `cidade_predio` ou `localidade_fisica`, execute o script Python [`util/limpeza_banco/limpar_localidades_nan.py`](../../util/limpeza_banco/limpar_localidades_nan.py) ou o SQL [`util/limpeza_banco/limpar_localidades_nan.sql`](../../util/limpeza_banco/limpar_localidades_nan.sql):
 
-```sql
-UPDATE chamados 
-SET cidade_predio = '' 
-WHERE LOWER(cidade_predio) IN ('nan', 'none', 'não encontrado', 'nao encontrado');
-
-UPDATE chamados 
-SET unidade = '' 
-WHERE LOWER(unidade) IN ('nan', 'none');
+```bash
+docker exec bancada_streamlit_app python util/limpeza_banco/limpar_localidades_nan.py
 ```
+
+<!-- doc-ref: util/limpeza_banco/limpar_chamados.py -->
+<!-- doc-ref: util/limpeza_banco/limpar_impressoras.py -->
+<!-- doc-ref: util/limpeza_banco/limpar_plantoes.py -->
+<!-- doc-ref: util/limpeza_banco/limpar_localidades_nan.py -->
 

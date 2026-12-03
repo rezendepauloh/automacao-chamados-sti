@@ -183,7 +183,7 @@ class TestPostgresCompatibility(unittest.TestCase):
     def test_notifications_timestamp_and_deduplication(self):
         """Garante que add_notification preenche data_criacao (nunca None) e não duplica alertas idênticos."""
         setup_notifications_table()
-        portal_domain = os.getenv("AD_EMAIL").strip().lstrip("@")
+        portal_domain = (os.getenv("AD_EMAIL") or "exemplo.local").strip().lstrip("@")
         link_portarias = f"https://www.{portal_domain}/portarias"
 
         first = add_notification(
@@ -300,7 +300,7 @@ class TestPostgresCompatibility(unittest.TestCase):
         self.assertEqual(pins[0]["descricao"], "v2")
 
         setup_ramais_config_table()
-        portal_domain = os.getenv("AD_EMAIL").strip().lstrip("@")
+        portal_domain = (os.getenv("AD_EMAIL") or "exemplo.local").strip().lstrip("@")
         url_int_v1 = f"https://{portal_domain}/int_v1.pdf"
         url_cap_v1 = f"https://{portal_domain}/cap_v1.pdf"
         url_int_v2 = f"https://{portal_domain}/int_v2.pdf"

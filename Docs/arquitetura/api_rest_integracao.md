@@ -1,5 +1,16 @@
 # 🔌 API REST de Integração (`src/api/`)
 
+> **Módulos:** [`src/api/app.py`](../../src/api/app.py) | [`src/api/security.py`](../../src/api/security.py) | [`src/api/schemas.py`](../../src/api/schemas.py) | [`src/api/service.py`](../../src/api/service.py) | [`src/api/openapi.py`](../../src/api/openapi.py)  
+> **Testes Unitários:** [`tests/unit/test_api.py`](../../tests/unit/test_api.py)
+
+<!-- doc-ref: src/api/app.py::SecurityAndRateLimitMiddleware -->
+<!-- doc-ref: src/api/app.py::health_endpoint -->
+<!-- doc-ref: src/api/security.py::verify_api_key_headers -->
+<!-- doc-ref: src/api/security.py::SlidingWindowRateLimiter -->
+<!-- doc-ref: src/api/service.py::query_chamados -->
+<!-- doc-ref: src/api/service.py::update_chamado -->
+<!-- doc-ref: src/api/service.py::trigger_cron_task -->
+
 A **API REST da Bancada STI** foi projetada para permitir comunicação aberta, padronizada e segura entre o ecossistema conteinerizado (WSL / RedHat) e clientes externos como o **AmbientesHub** (`C:\AmbientesVirtuais`).
 
 ---

@@ -17,28 +17,56 @@ from src.auth import (
 class TestAuthAndRBAC(unittest.TestCase):
     """Testes unitários para o sistema de autenticação, Tokens Assinados e controle de acesso (RBAC)."""
 
+    def _get_effective_admins(self):
+        if ADMIN_USERS:
+            return ADMIN_USERS, None
+        sample_admins = {
+            "admin_ci": {
+                "display_name": "Admin CI",
+                "role": "admin",
+                "admin_sys": "admin_ci_sys",
+                "admin_ad": "admin_ci_ad",
+                "email": "admin_ci@exemplo.local",
+            }
+        }
+        return sample_admins, patch("src.auth.ADMIN_USERS", sample_admins)
+
     def test_admin_users_configuration(self):
-        """Verifica se os administradores do .env estão configurados com privilégios e contas de admin."""
-        self.assertTrue(len(ADMIN_USERS) > 0)
-        for username, user_data in ADMIN_USERS.items():
-            self.assertEqual(user_data["role"], "admin")
-            self.assertTrue(user_data.get("admin_sys"))
-            self.assertTrue(user_data.get("admin_ad"))
+        """Verifica se os administradores do .env (ou fixture em CI) estão configurados com privilégios e contas de admin."""
+        admins, ctx = self._get_effective_admins()
+        if ctx:
+            ctx.start()
+        try:
+            self.assertTrue(len(admins) > 0)
+            for username, user_data in admins.items():
+                self.assertEqual(user_data["role"], "admin")
+                self.assertTrue(user_data.get("admin_sys"))
+                self.assertTrue(user_data.get("admin_ad"))
+        finally:
+            if ctx:
+                ctx.stop()
 
     def test_token_creation_and_decoding_admin(self):
         """Testa geração de token seguro assinado para usuário admin e valida payload retornado."""
-        first_admin = list(ADMIN_USERS.keys())[0]
-        token = create_auth_token(first_admin)
-        self.assertIsInstance(token, str)
-        self.assertTrue(len(token) > 20)
+        admins, ctx = self._get_effective_admins()
+        if ctx:
+            ctx.start()
+        try:
+            first_admin = list(admins.keys())[0]
+            token = create_auth_token(first_admin)
+            self.assertIsInstance(token, str)
+            self.assertTrue(len(token) > 20)
 
-        payload = decode_auth_token(token)
-        self.assertIsNotNone(payload)
-        self.assertEqual(payload["username"], first_admin)
-        self.assertEqual(payload["role"], "admin")
-        self.assertEqual(payload["admin_sys"], ADMIN_USERS[first_admin]["admin_sys"])
-        self.assertEqual(payload["admin_ad"], ADMIN_USERS[first_admin]["admin_ad"])
-        self.assertEqual(payload["display_name"], ADMIN_USERS[first_admin]["display_name"])
+            payload = decode_auth_token(token)
+            self.assertIsNotNone(payload)
+            self.assertEqual(payload["username"], first_admin)
+            self.assertEqual(payload["role"], "admin")
+            self.assertEqual(payload["admin_sys"], admins[first_admin]["admin_sys"])
+            self.assertEqual(payload["admin_ad"], admins[first_admin]["admin_ad"])
+            self.assertEqual(payload["display_name"], admins[first_admin]["display_name"])
+        finally:
+            if ctx:
+                ctx.stop()
 
     def test_token_creation_and_decoding_viewer(self):
         """Testa geração de token para terceirizado/colaborador comum (deve receber role viewer)."""
@@ -92,7 +120,7 @@ class TestAuthAndRBAC(unittest.TestCase):
 
     def test_load_admin_users_from_env_json(self):
         """Valida que load_admin_users carrega corretamente JSON customizado do .env."""
-        domain = os.getenv("AD_EMAIL").strip().lstrip("@")
+        domain = (os.getenv("AD_EMAIL") or "exemplo.local").strip().lstrip("@")
         custom_json = f'{{"novoadmin": {{"display_name": "Novo Admin", "role": "admin", "admin_sys": "novo_adm", "admin_ad": "novo_ad", "email": "novo@{domain}"}}}}'
         with patch.dict("os.environ", {"ADMIN_USERS_JSON": custom_json}):
             loaded = load_admin_users()

@@ -135,14 +135,23 @@ class TestServices(unittest.TestCase):
 
     def test_cron_tasks_ad_and_sccm_registered(self):
         """Valida que as tarefas de Active Directory e SCCM estão registradas nos cron jobs e executáveis."""
-        from src.database.cron_db import get_cron_schedules, setup_cron_tables
+        import tempfile
+        import src.database.cron_db as cron_db_mod
         from src.services.cron_scheduler import execute_task_by_id
 
-        setup_cron_tables()
-        df = get_cron_schedules()
-        task_ids = [r["task_id"] for _, r in df.iterrows()]
-        self.assertIn("sync_ad_catalog", task_ids)
-        self.assertIn("sync_sccm", task_ids)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db_path = Path(tmpdir) / "test_cron_services.db"
+            with patch.dict(os.environ, {"DB_TYPE": "sqlite"}), \
+                 patch("src.database.connection.DB_TYPE", "sqlite"), \
+                 patch("src.database.connection.DB_PATH", db_path), \
+                 patch.object(cron_db_mod, "DB_TYPE", "sqlite"), \
+                 patch.object(cron_db_mod, "_cron_tables_initialized", False):
+                cron_db_mod.setup_cron_tables(force=True)
+                cron_db_mod.seed_cron_tasks_if_empty()
+                df = cron_db_mod.get_cron_schedules()
+                task_ids = [r["task_id"] for _, r in df.iterrows()]
+                self.assertIn("sync_ad_catalog", task_ids)
+                self.assertIn("sync_sccm", task_ids)
 
         # Valida que o despachador execute_task_by_id reconhece sync_sccm e sync_ad_catalog
         with patch("src.syncs.sync_ad_catalog.run_ad_sync", return_value={"success": True, "total_ous": 5, "total_users": 10, "total_computers": 2, "total_groups": 3}):

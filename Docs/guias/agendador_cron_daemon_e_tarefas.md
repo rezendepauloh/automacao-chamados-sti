@@ -4,29 +4,48 @@
 > **DAO:** [`src/database/cron_db.py`](../../src/database/cron_db.py)  
 > **Interface de Controle:** [`src/tabs/configuracoes.py`](../../src/tabs/configuracoes.py)
 
+<!-- doc-ref: src/services/cron_scheduler.py::BancadaCronDaemon -->
+<!-- doc-ref: src/services/cron_scheduler.py::execute_task_by_id -->
+<!-- doc-ref: src/services/cron_scheduler.py::get_cron_daemon -->
+<!-- doc-ref: src/database/cron_db.py::DEFAULT_TASKS -->
+<!-- doc-ref: src/database/cron_db.py::cleanup_interrupted_cron_tasks -->
+
 ---
 
 ## 🎯 1. O que é o BancadaCronDaemon?
 
-O `BancadaCronDaemon` é uma thread em background executada continuamente dentro do contêiner Docker da aplicação. Ele é responsável por disparar rotinas periódicas de manutenção, sincronização e inteligência sem travar a interface do usuário nem exigir intervenção manual.
+O `BancadaCronDaemon` é uma thread em background executada continuamente dentro do contêiner Docker da aplicação (`bancada_streamlit_app`). Ele é responsável por disparar rotinas periódicas de manutenção, sincronização e inteligência sem travar a interface do usuário nem exigir intervenção manual.
 
 ---
 
-## 📅 2. Tarefas Agendadas Padrão
+## 📅 2. Tarefas Agendadas Padrão (18 Rotinas em `DEFAULT_TASKS`)
 
-| ID da Tarefa | Nome Amigável | Categoria | Intervalo Padrão | Descrição |
-| :--- | :--- | :--- | :--- | :--- |
-| **`retrain_ia_gridsearch`** | Recalibração Mensal da IA | Inteligência Artificial | 30 dias (às 02:00) | Executa busca exaustiva de hiperparâmetros (GridSearchCV) para recalibrar o modelo campeão |
-| **`sync_sccm`** | Sincronização SCCM / WMI | Inventário | 6 horas | Atualiza a base de estações ativas e seus IPs mais recentes |
-| **`sync_ramais`** | Atualização de Ramais MPMS | Comunicação | 24 horas | Varre a lista institucional de ramais e titulares |
-| **`sync_plantoes`** | Sincronização de Plantões | Escalas | 12 horas | Coleta escalas atualizadas de sobreaviso do SIMP |
-| **`limpeza_logs`** | Rotação de Logs Antigos | Manutenção | 7 dias | Expurga arquivos de log legados e compacta históricos |
+| ID da Tarefa | Categoria | Tipo / Intervalo Padrão | Descrição |
+| :--- | :--- | :--- | :--- |
+| **`whatsapp_d1`** | WhatsApp & Notificações | Horário fixo 12:00 (dias úteis) | Dispara alertas D-1 de plantões/viagens e portarias do dia via Evolution API (`src/syncs/sync_whatsapp_scheduler.py`) |
+| **`sync_portarias`** | Diário Oficial | Horário fixo 12:00 (dias úteis) | Consulta API de Atos e Normas do MPMS (`src/syncs/sync_portarias.py`) |
+| **`sync_plantoes_matutino`** | Planilhas | A cada 6 horas | Sincroniza escala do Plantão Matutino (DIT) do SharePoint e gera alertas (`src/syncs/sync_plantoes_alerts.py`) |
+| **`sync_plantoes_semanal`** | Planilhas | A cada 6 horas | Raspa escala semanal do SIMP via Playwright e gera notificações |
+| **`sync_fiscalizacao`** | Planilhas | A cada 12 horas | Sincroniza planilhas de fiscalização de contratos (`src/syncs/sync_fiscalizacao.py`) |
+| **`sync_garantia`** | Planilhas | A cada 12 horas | Sincroniza planilha de controle de garantias (`src/syncs/sync_garantia.py`) |
+| **`sync_viagens`** | Planilhas | A cada 4 horas | Baixa e atualiza a planilha de viagens técnicas (`src/syncs/sync_viagens.py`) |
+| **`sync_ferias`** | Planilhas | A cada 4 horas | Sincroniza previsão de férias e licenças (`src/syncs/sync_ferias.py`) |
+| **`sync_doacoes`** | Planilhas | A cada 7 dias | Sincronização incremental de doações, baixas e redistribuições (`src/syncs/sync_donations.py`) |
+| **`sync_unidades`** | Telefonia & Unidades | A cada 7 dias | Varre comarcas e procuradorias no portal público do MPMS |
+| **`sync_ramais`** | Telefonia & Unidades | A cada 7 dias | Extrai ramais dos PDFs oficiais da Intranet |
+| **`sync_oxe`** | Telefonia & Unidades | A cada 7 dias | Coleta ramais, IPs e MACs da central Alcatel-Lucent OXE |
+| **`sync_papercut`** | Hardware & Infraestrutura | A cada 7 dias | Exporta filas e MFDs do PaperCut MF |
+| **`orquestrador_chamados`** | Chamados TI | A cada 30 minutos (dias úteis, inativo por padrão) | Executa `orquestrador.py` (OTRS + CitSmart + Pré-processamento + IA) |
+| **`sync_calendario_ics`** | Calendário & Outlook | A cada 2 horas | Gera e publica `data/calendario.ics` RFC 5545 para assinatura no Outlook |
+| **`sync_ad_catalog`** | Diretório & Identidades | A cada 6 horas | Sincroniza OUs, usuários, grupos e computadores do Active Directory (`src/syncs/sync_ad_catalog.py`) |
+| **`sync_sccm`** | Hardware & Infraestrutura | A cada 12 horas | Atualiza inventário de estações, usuários e coleções do SCCM/MECM |
+| **`retrain_ia_gridsearch`** | Inteligência Artificial | A cada 30 dias (02:00) | Recalibração profunda via `GridSearchCV` (`src/tag_classifier.py --tune`) |
 
 ---
 
-## 🎛️ 3. Gerenciamento via Interface Gráfica
+## 🎛️ 3. Gerenciamento via Interface Gráfica e API REST
 
-Na aba **⚙️ Configurações** do dashboard:
+Na aba **⚙️ Configurações** do dashboard (ou via endpoints `/api/v1/cron` da API REST):
 1. Acesse o sub-painel **Cron & Tarefas Agendadas**.
 2. É possível:
    - Ativar ou desativar qualquer rotina com um clique (*toggle*).

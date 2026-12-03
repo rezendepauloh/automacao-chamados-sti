@@ -512,7 +512,7 @@ class TestDatabaseModule(unittest.TestCase):
         from src.database.ad_db import get_ad_offices, get_ad_orgchart_data, save_ad_cache, setup_ad_tables
 
         setup_ad_tables()
-        domain = os.getenv("AD_EMAIL").strip().lstrip("@")
+        domain = (os.getenv("AD_EMAIL") or "exemplo.local").strip().lstrip("@")
         mock_users = [
             {
                 "sam_account_name": "gestor1",

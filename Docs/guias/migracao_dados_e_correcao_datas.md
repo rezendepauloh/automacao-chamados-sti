@@ -37,9 +37,10 @@ Chamados legados importados de planilhas Excel antigas podem conter datas no for
 docker exec bancada_streamlit_app python util/diagnosticos/inspect_db_dates.py
 ```
 
-### Correção Automática (`fix_db_dates.py`):
+### Correção Automática (`fix_db_dates.py` e `fix_db_invert_dates.py`):
 ```bash
 docker exec bancada_streamlit_app python util/migracoes/fix_db_dates.py
+docker exec bancada_streamlit_app python util/migracoes/fix_db_invert_dates.py
 ```
 - Converte qualquer data no padrão brasileiro para o padrão ISO internacional (`YYYY-MM-DD HH:MM:SS`).
 - Detecta datas no futuro e corrige inversões onde o dia foi gravado no lugar do mês.
@@ -53,4 +54,9 @@ Transfere dados que estavam definidos estaticamente no código Python para a tab
 ```bash
 docker exec bancada_streamlit_app python util/migracoes/migrate_manual_entries.py
 ```
+
+<!-- doc-ref: util/migracoes/migrar_sqlite_para_postgres.py -->
+<!-- doc-ref: util/migracoes/fix_db_dates.py -->
+<!-- doc-ref: util/migracoes/fix_db_invert_dates.py -->
+<!-- doc-ref: util/migracoes/migrate_manual_entries.py -->
 

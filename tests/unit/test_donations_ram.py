@@ -2,7 +2,6 @@ import os
 import sys
 import tempfile
 import unittest
-import pandas as pd
 from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
@@ -11,7 +10,8 @@ ROOT_DIR = Path(__file__).resolve().parent.parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-import tests.test_helpers
+import tests.test_helpers as _th
+import pandas as pd
 from src.database.donations_db import (
     setup_donations_table,
     sync_donations_from_excel,
@@ -38,6 +38,8 @@ class TestDonationsRAM(unittest.TestCase):
 
     def test_sync_donations_with_ram_column(self):
         """Valida que a coluna 'Memória RAM' é lida do Excel e persistida corretamente."""
+        if not (_th.HAS_REAL_PANDAS and _th.HAS_REAL_OPENPYXL):
+            self.skipTest("pandas/openpyxl reais não instalados neste ambiente sandbox/CI")
         data = {
             "Patrimônio": ["098765", "098766"],
             "Modelo": ["HP EliteDesk 800 G5", "Dell OptiPlex 7050"],

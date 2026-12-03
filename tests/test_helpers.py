@@ -24,9 +24,18 @@ def _mock_module_if_missing(name, attrs=None):
             return mod
     return sys.modules[name]
 
+# Flags de disponibilidade real de dependências opcionais (usadas para skipTest portátil)
+HAS_REAL_PANDAS = False
+HAS_REAL_SKLEARN = False
+HAS_REAL_SPACY = False
+HAS_REAL_SPACY_PT_MODEL = False
+HAS_REAL_OPENPYXL = False
+HAS_REAL_REQUESTS = False
+
 # 1. Mock seguro de pandas se não estiver instalado
 try:
     import pandas as pd
+    HAS_REAL_PANDAS = True
 except ImportError:
     mock_pd = types.ModuleType("pandas")
 
@@ -55,22 +64,40 @@ except ImportError:
             elif isinstance(key, int):
                 row_dict = {col: self.df.data[col][key] for col in self.df.columns if col in self.df.data and key < len(self.df.data[col])}
                 return MockSeries(row_dict)
+            elif isinstance(key, slice):
+                indices = range(*key.indices(len(self.df)))
+                new_data = {col: [self.df.data[col][i] for i in indices] for col in self.df.columns if col in self.df.data}
+                return MockDataFrame(data=new_data, columns=list(self.df.columns))
+            elif isinstance(key, (list, _MockColumn)):
+                indices = list(key.values) if isinstance(key, _MockColumn) else list(key)
+                new_data = {col: [self.df.data[col][i] for i in indices] for col in self.df.columns if col in self.df.data}
+                return MockDataFrame(data=new_data, columns=list(self.df.columns))
             return None
 
     class MockDataFrame:
         def __init__(self, data=None, columns=None, *args, **kwargs):
             if isinstance(data, list) and len(data) > 0 and isinstance(data[0], dict):
-                cols = list(data[0].keys()) if not columns else list(columns)
+                if columns:
+                    cols = list(columns)
+                else:
+                    cols = []
+                    for item in data:
+                        for k in item.keys():
+                            if k not in cols:
+                                cols.append(k)
                 d_dict = {c: [item.get(c) for item in data] for c in cols}
                 self.data = d_dict
                 self.columns = cols
             elif isinstance(data, dict):
-                self.data = dict(data)
-                self.columns = columns or list(self.data.keys())
+                self.data = {k: (list(v) if isinstance(v, (list, tuple)) else [v]) for k, v in data.items()}
+                self.columns = list(columns) if columns is not None else list(self.data.keys())
+                for c in self.columns:
+                    if c not in self.data:
+                        self.data[c] = []
             else:
-                self.data = {}
-                self.columns = columns or []
-            self.empty = len(self.data) == 0 or (len(self.data) > 0 and len(next(iter(self.data.values()))) == 0)
+                self.columns = list(columns) if columns is not None else []
+                self.data = {c: [] for c in self.columns}
+            self.empty = len(self.data) == 0 or all(len(v) == 0 for v in self.data.values())
             self.at = _MockAtIndexer(self)
             self.loc = _MockAtIndexer(self)
             self.iloc = _MockAtIndexer(self)
@@ -81,7 +108,7 @@ except ImportError:
             new_data = {col: self.data[col][:n] for col in self.columns if col in self.data}
             return MockDataFrame(data=new_data, columns=list(self.columns))
 
-        def groupby(self, by_col):
+        def groupby(self, by_col, sort=True):
             if not self.data or by_col not in self.data:
                 return []
             groups = {}
@@ -89,19 +116,72 @@ except ImportError:
             for i in range(rows_count):
                 k = self.data[by_col][i]
                 groups.setdefault(k, []).append(i)
+            keys = sorted(groups.keys(), key=lambda x: (x is None, x)) if sort else list(groups.keys())
             result = []
-            for k, idxs in groups.items():
+            for k in keys:
+                idxs = groups[k]
                 g_data = {col: [self.data[col][i] for i in idxs] for col in self.columns if col in self.data}
                 result.append((k, MockDataFrame(data=g_data, columns=list(self.columns))))
             return result
 
+        def get(self, key, default=None):
+            if isinstance(self.data, dict) and key in self.data:
+                return self[key]
+            return default
+
         def copy(self):
-            return MockDataFrame(data=dict(self.data), columns=list(self.columns))
+            return MockDataFrame(data={k: list(v) for k, v in self.data.items()}, columns=list(self.columns))
+
+        def rename(self, columns=None, inplace=False):
+            mapping = columns or {}
+            new_cols = [mapping.get(c, c) for c in self.columns]
+            new_data = {mapping.get(k, k): list(v) for k, v in self.data.items()}
+            if inplace:
+                self.columns = new_cols
+                self.data = new_data
+                return None
+            return MockDataFrame(data=new_data, columns=new_cols)
+
+        def fillna(self, value="", inplace=False):
+            def _fix(v):
+                if v is None or (isinstance(v, float) and v != v):
+                    return value
+                return v
+            new_data = {col: [_fix(v) for v in vals] for col, vals in self.data.items()}
+            if inplace:
+                self.data = new_data
+                return None
+            return MockDataFrame(data=new_data, columns=list(self.columns))
+
+        def sort_values(self, by, ascending=True, inplace=False, kind=None):
+            by_cols = [by] if isinstance(by, str) else list(by)
+            asc_list = [ascending] * len(by_cols) if isinstance(ascending, bool) else list(ascending)
+            rows_count = len(self)
+            indices = list(range(rows_count))
+            for col, asc in reversed(list(zip(by_cols, asc_list))):
+                col_vals = self.data.get(col, [None] * rows_count)
+                indices.sort(key=lambda i: (col_vals[i] is None, col_vals[i]), reverse=not asc)
+            new_data = {col: [self.data[col][i] for i in indices] for col in self.columns if col in self.data}
+            if inplace:
+                self.data = new_data
+                return None
+            return MockDataFrame(data=new_data, columns=list(self.columns))
+
+        def reset_index(self, drop=False, inplace=False):
+            if inplace:
+                return None
+            return self.copy()
+
+        def drop(self, columns=None, errors="raise"):
+            cols_to_drop = set([columns] if isinstance(columns, str) else (columns or []))
+            new_cols = [c for c in self.columns if c not in cols_to_drop]
+            new_data = {c: list(self.data[c]) for c in new_cols if c in self.data}
+            return MockDataFrame(data=new_data, columns=new_cols)
 
         def dropna(self, subset=None):
             if not self.data:
                 return self.copy()
-            rows_count = len(next(iter(self.data.values())))
+            rows_count = len(self)
             cols_to_check = subset if subset else self.columns
             valid_indices = []
             for i in range(rows_count):
@@ -119,16 +199,16 @@ except ImportError:
         def to_dict(self, orient="records"):
             if not self.data:
                 return [] if orient == "records" else {}
-            rows_count = len(next(iter(self.data.values())))
+            rows_count = len(self)
             if orient == "records":
                 return [{col: self.data[col][i] for col in self.columns} for i in range(rows_count)]
             return dict(self.data)
 
         def iterrows(self):
             if isinstance(self.data, dict) and self.data:
-                rows_count = len(next(iter(self.data.values())))
+                rows_count = len(self)
                 for i in range(rows_count):
-                    row_dict = {col: self.data[col][i] for col in self.columns if i < len(self.data[col])}
+                    row_dict = {col: self.data[col][i] for col in self.columns if col in self.data and i < len(self.data[col])}
                     yield i, MockSeries(row_dict)
 
         def to_excel(self, *args, **kwargs):
@@ -138,6 +218,19 @@ except ImportError:
             return ""
 
         def __getitem__(self, item):
+            # Filtragem booleana: df[df["col"] == "valor"]
+            if isinstance(item, _MockColumn):
+                mask = item.values
+                indices = [i for i, flag in enumerate(mask) if bool(flag)]
+                new_data = {col: [self.data[col][i] for i in indices] for col in self.columns if col in self.data}
+                return MockDataFrame(data=new_data, columns=list(self.columns))
+            if isinstance(item, list):
+                if item and all(isinstance(x, bool) for x in item):
+                    indices = [i for i, flag in enumerate(item) if flag]
+                    new_data = {col: [self.data[col][i] for i in indices] for col in self.columns if col in self.data}
+                    return MockDataFrame(data=new_data, columns=list(self.columns))
+                new_data = {col: list(self.data.get(col, [])) for col in item}
+                return MockDataFrame(data=new_data, columns=list(item))
             if isinstance(self.data, dict) and item in self.data:
                 col_data = self.data[item]
                 return _MockColumn(col_data if isinstance(col_data, list) else [col_data])
@@ -149,7 +242,7 @@ except ImportError:
             elif isinstance(value, list):
                 self.data[item] = list(value)
             else:
-                rows_count = len(self) if self.data else 1
+                rows_count = len(self) if len(self) > 0 else (1 if not self.data else 0)
                 self.data[item] = [value] * rows_count
             if item not in self.columns:
                 self.columns.append(item)
@@ -157,12 +250,20 @@ except ImportError:
 
         def __len__(self):
             if isinstance(self.data, dict) and self.data:
-                return len(next(iter(self.data.values())))
+                return max((len(v) for v in self.data.values()), default=0)
             return 0
+
+    class _MockColumnIloc:
+        def __init__(self, values):
+            self._values = values
+
+        def __getitem__(self, idx):
+            return self._values[idx]
 
     class _MockColumn:
         def __init__(self, values):
             self.values = list(values)
+            self.iloc = _MockColumnIloc(self.values)
 
         def tolist(self):
             return list(self.values)
@@ -174,19 +275,75 @@ except ImportError:
             return _MockColumn([fill_val if (v is None or (isinstance(v, float) and v != v)) else v for v in self.values])
 
         def astype(self, _t):
-            return _MockColumn([str(v) if _t is str else v for v in self.values])
+            if _t is str or _t == "str":
+                return _MockColumn([str(v) for v in self.values])
+            if _t is int or _t == "int":
+                return _MockColumn([int(v) for v in self.values])
+            if _t is bool or _t == "bool":
+                return _MockColumn([bool(v) for v in self.values])
+            return _MockColumn(list(self.values))
 
-        def replace(self, pat, repl, regex=False):
+        def replace(self, pat, repl=None, regex=False):
             import re
+            if isinstance(pat, dict):
+                return _MockColumn([pat.get(v, v) for v in self.values])
             if regex:
-                return _MockColumn([re.sub(pat, repl, str(v)) for v in self.values])
+                return _MockColumn([re.sub(pat, str(repl), str(v)) for v in self.values])
             return _MockColumn([repl if v == pat else v for v in self.values])
 
         def apply(self, fn):
             return _MockColumn([fn(v) for v in self.values])
 
+        def map(self, fn):
+            if callable(fn):
+                return _MockColumn([fn(v) for v in self.values])
+            if isinstance(fn, dict):
+                return _MockColumn([fn.get(v) for v in self.values])
+            return _MockColumn(list(self.values))
+
+        def argsort(self, kind=None):
+            return _MockColumn(sorted(range(len(self.values)), key=lambda i: self.values[i]))
+
         def sum(self):
             return sum(int(v) for v in self.values if v is not None)
+
+        def all(self):
+            return all(bool(v) for v in self.values)
+
+        def any(self):
+            return any(bool(v) for v in self.values)
+
+        def isin(self, vals):
+            s = set(vals)
+            return _MockColumn([v in s for v in self.values])
+
+        def unique(self):
+            seen = []
+            for v in self.values:
+                if v not in seen:
+                    seen.append(v)
+            return seen
+
+        def __eq__(self, other):
+            if isinstance(other, _MockColumn):
+                return _MockColumn([a == b for a, b in zip(self.values, other.values)])
+            return _MockColumn([v == other for v in self.values])
+
+        def __ne__(self, other):
+            if isinstance(other, _MockColumn):
+                return _MockColumn([a != b for a, b in zip(self.values, other.values)])
+            return _MockColumn([v != other for v in self.values])
+
+        def __invert__(self):
+            return _MockColumn([not bool(v) for v in self.values])
+
+        def __and__(self, other):
+            other_vals = other.values if isinstance(other, _MockColumn) else other
+            return _MockColumn([bool(a) and bool(b) for a, b in zip(self.values, other_vals)])
+
+        def __or__(self, other):
+            other_vals = other.values if isinstance(other, _MockColumn) else other
+            return _MockColumn([bool(a) or bool(b) for a, b in zip(self.values, other_vals)])
 
         @property
         def str(self):
@@ -194,6 +351,21 @@ except ImportError:
             class _StrMethods:
                 def strip(self_s):
                     return _MockColumn([str(v).strip() for v in col_self.values])
+                def lower(self_s):
+                    return _MockColumn([str(v).lower() for v in col_self.values])
+                def upper(self_s):
+                    return _MockColumn([str(v).upper() for v in col_self.values])
+                def contains(self_s, pat, case=True, na=False, regex=True):
+                    import re
+                    flags = 0 if case else re.IGNORECASE
+                    res = []
+                    for v in col_self.values:
+                        if v is None or (isinstance(v, float) and v != v):
+                            res.append(na)
+                        else:
+                            s = str(v)
+                            res.append(bool(re.search(pat, s, flags=flags)) if regex else (pat in s if case else pat.lower() in s.lower()))
+                    return _MockColumn(res)
             return _StrMethods()
 
         def __len__(self):
@@ -202,8 +374,11 @@ except ImportError:
         def __iter__(self):
             return iter(self.values)
 
+        def __getitem__(self, idx):
+            return self.values[idx]
+
     class MockSeries(dict):
-        def __init__(self, data=None, **kwargs):
+        def __init__(self, data=None, dtype=None, index=None, **kwargs):
             if isinstance(data, dict):
                 super().__init__(data)
             elif isinstance(data, (list, tuple)):
@@ -213,6 +388,9 @@ except ImportError:
 
         def to_dict(self):
             return dict(self)
+
+        def tolist(self):
+            return list(self.values())
 
         def __getattr__(self, item):
             if item in self:
@@ -233,15 +411,40 @@ except ImportError:
         except Exception:
             return MockDataFrame()
 
+    def _mock_concat(objs, ignore_index=False, axis=0, **kwargs):
+        valid = [o for o in objs if o is not None and not getattr(o, "empty", False)]
+        if not valid:
+            cols = []
+            for o in objs:
+                for c in getattr(o, "columns", []):
+                    if c not in cols:
+                        cols.append(c)
+            return MockDataFrame(columns=cols)
+        all_cols = []
+        for o in valid:
+            for c in o.columns:
+                if c not in all_cols:
+                    all_cols.append(c)
+        merged_data = {c: [] for c in all_cols}
+        for o in valid:
+            n = len(o)
+            for c in all_cols:
+                if c in o.data:
+                    merged_data[c].extend(o.data[c])
+                else:
+                    merged_data[c].extend([None] * n)
+        return MockDataFrame(data=merged_data, columns=all_cols)
+
     mock_pd.DataFrame = MockDataFrame
     mock_pd.Series = MockSeries
     mock_pd.Timestamp = datetime
     mock_pd.isna = lambda x: x is None or (isinstance(x, float) and x != x)
     mock_pd.notna = lambda x: not (x is None or (isinstance(x, float) and x != x))
+    mock_pd.concat = _mock_concat
     mock_pd.read_excel = MagicMock(return_value=MockDataFrame())
     mock_pd.read_csv = MagicMock(return_value=MockDataFrame())
     mock_pd.read_sql_query = _mock_read_sql_query
-    mock_pd.to_datetime = MagicMock(side_effect=lambda x: x)
+    mock_pd.to_datetime = MagicMock(side_effect=lambda x, **kw: x)
     sys.modules["pandas"] = mock_pd
 
 # Mock sklearn e submódulos
@@ -255,6 +458,7 @@ try:
     import sklearn.naive_bayes
     import sklearn.ensemble
     import sklearn.metrics
+    HAS_REAL_SKLEARN = True
 except ImportError:
     mock_sklearn = types.ModuleType("sklearn")
     sys.modules["sklearn"] = mock_sklearn
@@ -302,6 +506,54 @@ except ImportError:
     mock_st.dialog = _decorator_helper
     mock_st.cache_data = _decorator_helper
     mock_st.cache_resource = _decorator_helper
+    mock_st.columns = MagicMock(return_value=[])
+    mock_st.markdown = MagicMock()
+    mock_st.expander = MagicMock()
+    mock_st.info = MagicMock()
+    mock_st.warning = MagicMock()
+    mock_st.error = MagicMock()
+    mock_st.success = MagicMock()
+    mock_st.caption = MagicMock()
+    mock_st.code = MagicMock()
+    mock_st.button = MagicMock(return_value=False)
+    mock_st.form_submit_button = MagicMock(return_value=False)
+    mock_st.selectbox = MagicMock()
+    mock_st.text_input = MagicMock(return_value="")
+    mock_st.text_area = MagicMock(return_value="")
+    mock_st.link_button = MagicMock()
+    mock_st.text = MagicMock()
+    mock_st.sidebar = MagicMock()
+    mock_st.rerun = MagicMock()
+    mock_st.divider = MagicMock()
+    mock_st.write = MagicMock()
+    mock_st.toast = MagicMock()
+    mock_st.subheader = MagicMock()
+    mock_st.header = MagicMock()
+    mock_st.title = MagicMock()
+    mock_st.metric = MagicMock()
+    mock_st.dataframe = MagicMock()
+    mock_st.tabs = MagicMock(return_value=[])
+    mock_st.container = MagicMock()
+    mock_st.spinner = MagicMock()
+    mock_st.checkbox = MagicMock(return_value=False)
+    mock_st.radio = MagicMock()
+    mock_st.multiselect = MagicMock(return_value=[])
+    mock_st.date_input = MagicMock()
+    mock_st.download_button = MagicMock(return_value=False)
+
+    class _MockDeltaGenerator:
+        def _button(self, *args, **kwargs):
+            return False
+        def _form_submit_button(self, *args, **kwargs):
+            return False
+        def button(self, *args, **kwargs):
+            return self._button(*args, **kwargs)
+        def form_submit_button(self, *args, **kwargs):
+            return self._form_submit_button(*args, **kwargs)
+
+    mock_dg = types.ModuleType("streamlit.delta_generator")
+    mock_dg.DeltaGenerator = _MockDeltaGenerator
+    mock_st.delta_generator = mock_dg
     
     mock_comp = types.ModuleType("streamlit.components")
     mock_comp_v1 = types.ModuleType("streamlit.components.v1")
@@ -310,6 +562,7 @@ except ImportError:
     mock_st.components = mock_comp
 
     sys.modules["streamlit"] = mock_st
+    sys.modules["streamlit.delta_generator"] = mock_dg
     sys.modules["streamlit.components"] = mock_comp
     sys.modules["streamlit.components.v1"] = mock_comp_v1
 
@@ -324,6 +577,12 @@ except ImportError:
 
 try:
     import spacy
+    HAS_REAL_SPACY = True
+    try:
+        spacy.util.is_package("pt_core_news_sm")
+        HAS_REAL_SPACY_PT_MODEL = bool(spacy.util.is_package("pt_core_news_sm"))
+    except Exception:
+        HAS_REAL_SPACY_PT_MODEL = False
 except ImportError:
     mock_spacy = types.ModuleType("spacy")
     mock_nlp = MagicMock()
@@ -371,6 +630,7 @@ except ImportError:
 # Mock openpyxl
 try:
     import openpyxl
+    HAS_REAL_OPENPYXL = True
 except ImportError:
     mock_openpyxl = types.ModuleType("openpyxl")
     mock_openpyxl.Workbook = MagicMock()
@@ -392,7 +652,78 @@ except ImportError:
     mock_dotenv = types.ModuleType("dotenv")
     mock_dotenv.load_dotenv = MagicMock()
     mock_dotenv.find_dotenv = MagicMock(return_value="")
+    mock_dotenv.dotenv_values = MagicMock(return_value={})
     sys.modules["dotenv"] = mock_dotenv
+
+# Mock seguro de requests caso ausente em ambientes sandbox/CI
+try:
+    import requests
+    HAS_REAL_REQUESTS = True
+except ImportError:
+    class _RequestException(Exception):
+        pass
+
+    class _MockHTTPAdapter:
+        def __init__(self, *args, **kwargs):
+            self.max_retries = kwargs.get("max_retries")
+
+    class _MockCookieJar(dict):
+        def set(self, name, value, **kwargs):
+            self[name] = value
+
+    class _MockSession:
+        def __init__(self):
+            self.headers = {}
+            self.cookies = _MockCookieJar()
+            self.adapters = {}
+            self.verify = True
+
+        def mount(self, prefix, adapter):
+            self.adapters[prefix] = adapter
+
+        def get(self, *args, **kwargs):
+            return MagicMock(status_code=200, text="", content=b"", headers={})
+
+        def post(self, *args, **kwargs):
+            return MagicMock(status_code=200, text="", content=b"", headers={})
+
+        def close(self):
+            pass
+
+    mock_requests = types.ModuleType("requests")
+    mock_requests.Session = _MockSession
+    mock_requests.get = MagicMock()
+    mock_requests.post = MagicMock()
+    mock_requests.put = MagicMock()
+    mock_requests.delete = MagicMock()
+    mock_requests.head = MagicMock()
+    mock_requests.request = MagicMock()
+    mock_requests.RequestException = _RequestException
+
+    mock_req_exc = types.ModuleType("requests.exceptions")
+    mock_req_exc.RequestException = _RequestException
+    mock_req_exc.ConnectionError = _RequestException
+    mock_req_exc.Timeout = _RequestException
+    mock_req_exc.HTTPError = _RequestException
+    mock_req_exc.SSLError = _RequestException
+
+    mock_req_adapters = types.ModuleType("requests.adapters")
+    mock_req_adapters.HTTPAdapter = _MockHTTPAdapter
+
+    mock_req_packages = types.ModuleType("requests.packages")
+    mock_req_urllib3 = types.ModuleType("requests.packages.urllib3")
+    mock_req_urllib3.disable_warnings = MagicMock()
+    mock_req_packages.urllib3 = mock_req_urllib3
+
+    mock_requests.exceptions = mock_req_exc
+    mock_requests.adapters = mock_req_adapters
+    mock_requests.packages = mock_req_packages
+
+    sys.modules["requests"] = mock_requests
+    sys.modules["requests.exceptions"] = mock_req_exc
+    sys.modules["requests.adapters"] = mock_req_adapters
+    sys.modules["requests.packages"] = mock_req_packages
+    sys.modules["requests.packages.urllib3"] = mock_req_urllib3
 
 # 3. Mock de keyring (cofre de senhas)
 try:

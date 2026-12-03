@@ -1,14 +1,20 @@
 # Guia de Instalação e Deploy via Docker Compose
 
 > **Ambiente:** Linux / WSL2 (Ubuntu 22.04+) / Windows 10/11  
-> **Orquestrador:** `docker-compose.yml`
+> **Orquestrador:** [`docker-compose.yml`](../../docker-compose.yml) | [`00-iniciar.sh`](../../00-iniciar.sh) | [`util/deploy/migrar_para_producao.sh`](../../util/deploy/migrar_para_producao.sh)
+
+<!-- doc-ref: 00-iniciar.sh::start_system -->
+<!-- doc-ref: 00-iniciar.sh::deploy_producao -->
+<!-- doc-ref: init.py::setup_environment -->
+<!-- doc-ref: util/deploy/migrar_para_producao.sh -->
+<!-- doc-ref: util/rede_firewall/configurar_portproxy_firewall.ps1 -->
 
 ---
 
 ## 🎯 1. Pré-Requisitos
 
 - **Docker Desktop** (no Windows) ou **Docker Engine + Docker Compose v2** (no Linux nativo/WSL).
-- Portas `8501` (Streamlit) e `5432` (PostgreSQL) liberadas no host.
+- Portas `8501` (Streamlit), `8510` (API REST, loopback por padrão), `5432` (PostgreSQL, loopback) e `8080` (Evolution API, loopback).
 
 ---
 
@@ -18,7 +24,7 @@
 O projeto conta com um inicializador automatizado que, mesmo em um computador recém-clonado:
 1. Cria o `.env` automaticamente a partir do `.env.example`, caso ainda não exista.
 2. Cria toda a estrutura de diretórios locais (`data/`, `models/`, `debug_logs/`, `uploads/`, `src/js/`).
-3. Sobe os contêineres (`db` PostgreSQL, `evolution-api` e `web` Streamlit).
+3. Sobe os 4 contêineres (`db` PostgreSQL, `evolution-api`, `api` REST e `web` Streamlit).
 4. Inicializa automaticamente todas as tabelas, configurações iniciais, rotinas de cron e índices no PostgreSQL (`init.py` -> `initialize_database()`) e exibe um QR Code no terminal para acesso via rede:
 
 ```bash
@@ -43,12 +49,13 @@ Todos os comandos devem ser executados a partir da raiz do repositório:
 docker compose up -d
 ```
 
-### Acompanhar logs da aplicação em tempo real:
+### Acompanhar logs da aplicação Streamlit (`web`) ou da API REST (`api`) em tempo real:
 ```bash
-docker compose logs -f app
+docker compose logs -f web
+docker compose logs -f api
 ```
 
-### Acompanhar logs do banco de dados:
+### Acompanhar logs do banco de dados (`db`):
 ```bash
 docker compose logs -f db
 ```
@@ -60,7 +67,7 @@ docker compose down
 
 ### Reiniciar a aplicação após alterações de dependências:
 ```bash
-docker compose restart app
+docker compose restart web api
 ```
 
 ---
@@ -70,6 +77,7 @@ docker compose restart app
 Abra o navegador em:
 - **Painel Principal:** [http://localhost:8501](http://localhost:8501)
 - **Acesso na Rede Local:** `http://<IP-DO-SEU-COMPUTADOR>:8501`
+- **API REST OpenAPI / Swagger:** [http://127.0.0.1:8510/docs](http://127.0.0.1:8510/docs)
 
 ---
 
@@ -88,6 +96,7 @@ Para ambientes onde o desenvolvimento ocorre em uma máquina WSL e a produção 
    # ou
    ./00-iniciar.sh -dp
    ```
+4. **Encaminhamento de Portas & Firewall no Windows (WSL2):** Utilize o script automatizado [`util/rede_firewall/configurar_portproxy_firewall.ps1`](../../util/rede_firewall/configurar_portproxy_firewall.ps1) (consulte [`util/rede_firewall/README.md`](../../util/rede_firewall/README.md)) para configurar as regras `netsh interface portproxy` e Windows Defender Firewall para as portas `2222`, `8501` e `8510`.
 
 ---
 
@@ -97,7 +106,7 @@ Para ambientes onde o desenvolvimento ocorre em uma máquina WSL e a produção 
 - **Causa:** Por padrão, `BANCADA_API_BIND` no `.env` é `127.0.0.1` (loopback). Quando o tráfego chega de outra máquina via `netsh interface portproxy` do Windows para o IP interno do WSL2, o `wslrelay` derruba o encaminhamento para `127.0.0.1`.
 - **Solução:**
   1. No `.env` da máquina de produção, defina `BANCADA_API_BIND="0.0.0.0"` (mantendo `127.0.0.1` como padrão seguro no `docker-compose.yml`) e recrie o container: `docker compose up -d api`.
-  2. No PowerShell (Admin) do Windows de produção, adicione o `portproxy` e a regra de Firewall para a porta `8510` apontando para o IP interno atual do WSL2 (`hostname -I`).
+  2. No PowerShell (Admin) do Windows de produção, execute [`util/rede_firewall/configurar_portproxy_firewall.ps1`](../../util/rede_firewall/configurar_portproxy_firewall.ps1) para atualizar o `portproxy` e a regra de Firewall para a porta `8510` apontando para o IP interno atual do WSL2 (`hostname -I`).
 
 ### 2. SSH (`2222`) ou portas `8501`/`8510` param de responder após reinício
 - **Causa:** O serviço `ssh` no WSL2 não inicia automaticamente após reboot ou o IP interno do WSL2 mudou.

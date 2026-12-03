@@ -1,7 +1,14 @@
 # Pipeline de Inteligência Artificial e Classificação de TAGs
 
 > **Módulo Principal:** [`src/tag_classifier.py`](../../src/tag_classifier.py)  
-> **Testes Unitários:** [`tests/unit/test_ml_champion_pipeline.py`](../../tests/unit/test_ml_champion_pipeline.py)
+> **Testes Unitários:** [`tests/unit/test_ml_champion_pipeline.py`](../../tests/unit/test_ml_champion_pipeline.py) | [`tests/unit/test_tag_classifier.py`](../../tests/unit/test_tag_classifier.py)
+
+<!-- doc-ref: src/tag_classifier.py::preclean_raw_text -->
+<!-- doc-ref: src/tag_classifier.py::clean_texts_batch -->
+<!-- doc-ref: src/tag_classifier.py::compose_ticket_text -->
+<!-- doc-ref: src/tag_classifier.py::train_champion_model -->
+<!-- doc-ref: src/tag_classifier.py::train_and_tune_model -->
+<!-- doc-ref: src/tag_classifier.py::predict_tags -->
 
 ---
 

@@ -9,12 +9,12 @@
 ![Playwright](https://img.shields.io/badge/Playwright-Chromium-2EAD33?style=for-the-badge&logo=playwright&logoColor=white)
 ![spaCy](https://img.shields.io/badge/spaCy-NLP-09A3D5?style=for-the-badge&logo=spacy&logoColor=white)
 ![Scikit-Learn](https://img.shields.io/badge/Scikit--Learn-LinearSVC-F7931E?style=for-the-badge&logo=scikit-learn&logoColor=white)
-![Tests](https://img.shields.io/badge/Testes-100%25%20Passing%20(131%2F131)-brightgreen?style=for-the-badge)
+![Tests](https://img.shields.io/badge/Testes-100%25%20Passing-brightgreen?style=for-the-badge)
 ![Security](https://img.shields.io/badge/SecOps-Hardened%20%26%20Audited-blue?style=for-the-badge&logo=shield)
 
 **Plataforma Integrada de Gestão de Suporte Técnico, Esteira de Chamados de TI, Automação Corporativa e Inteligência Artificial.**
 
-[Central de Documentação (Docs)](Docs/README.md) • [Diretrizes de Engenharia (AGENTS.md)](AGENTS.md) • [Guia de Deploy Docker](Docs/guias/implantacao_docker_producao.md)
+[Central de Documentação (Docs)](Docs/README.md) • [Diretrizes de Engenharia (AGENTS.md)](AGENTS.md) • [Guia de Deploy Docker](Docs/guias/instalacao_e_deploy_docker.md)
 
 </div>
 
@@ -215,50 +215,89 @@ automacao-chamados-sti/
 ├── uploads/                          # Diretório de cache local seguro de planilhas e mídias
 │
 ├── src/
+│   ├── auth.py                       # Autenticação RBAC, rate limiting e tokens assinados
 │   ├── config.py                     # Configurações centralizadas, logging e resolução de planilhas
 │   ├── crypto_utils.py               # Criptografia Fernet (AES-128) com fallback transparente
-│   ├── tag_classifier.py             # Pipeline de IA: spaCy batch, LinearSVC campeão e GridSearchCV
+│   ├── preprocess_chamados.py        # Higienização e consolidação dos chamados OTRS/CitSmart
+│   ├── preprocess_oxe.py             # Normalização dos dados brutos da Central OXE
+│   ├── salvar_senha.py               # Assistente CLI de armazenamento de credenciais no cofre
+│   ├── tag_classifier.py             # Pipeline de IA: spaCy batch, LinearSVC campeão e --tune (GridSearchCV)
+│   ├── terminal.py                   # Formatação ANSI e saída bufferless no console
 │   │
-│   ├── database/                     # Camada DAO relacional híbrida (PostgreSQL / SQLite)
-│   │   ├── connection.py             # Gerenciador de conexão com pool (get_db_connection)
+│   ├── api/                          # API REST ASGI isolada (Starlette + Uvicorn + Pydantic v2)
+│   │   ├── app.py                    # Rotas /health, /openapi.json, /docs e /api/v1/*
+│   │   ├── security.py               # Autenticação Fail-Closed (X-API-Key/Bearer) e Rate Limiter
+│   │   ├── schemas.py                # Modelos Pydantic v2 para leitura e mutação
+│   │   ├── service.py                # Consultas e mutações parametrizadas (PostgreSQL/SQLite)
+│   │   └── openapi.py                # Especificação OpenAPI 3.0.3 e Swagger UI
+│   │
+│   ├── components/                   # Componentes visuais reutilizáveis Streamlit (7 módulos)
+│   │   ├── calendar.py               # FullCalendar v6 interativo
+│   │   ├── dmp_patrimonio_report.py  # Cruzamento multi-origem de patrimônios e relatório DMP
+│   │   ├── header.py                 # Cabeçalho, autenticação e navegação global
+│   │   ├── metric_cards.py           # Cards de KPIs estilizados
+│   │   ├── pagination.py             # Paginação determinística de tabelas e listas
+│   │   ├── status_banner.py          # Banners de status e expander persistente de logs
+│   │   └── subtabs.py                # Navegação interna por subabas
+│   │
+│   ├── database/                     # Camada DAO relacional híbrida (PostgreSQL / SQLite — 22 módulos)
+│   │   ├── bootstrap.py              # Inicialização automática e idempotente de tabelas/seeds/índices
+│   │   ├── connection.py             # Gerenciador de conexão com pool (get_connection)
 │   │   ├── tickets_db.py             # Persistência e consultas de chamados
-│   │   ├── cron_db.py                # Gestão de agendamentos e logs do Cron Daemon
+│   │   ├── cron_db.py                # Gestão de 18 agendamentos padrão e logs do Cron Daemon
 │   │   ├── sccm_db.py                # Dados de ativos e inventário do SCCM
 │   │   ├── ad_db.py                  # Cache de Unidades Organizacionais e contas do Active Directory
+│   │   ├── central_db.py             # Inventário técnico da Central Telefônica OXE
+│   │   ├── donations_db.py           # Doações, baixas incrementais e entregas_dmp
 │   │   ├── settings_db.py            # Configurações dinâmicas do sistema persistidas no banco
-│   │   └── ...                       # Módulos DAO de plantões, ramais, garantias e viagens
+│   │   └── ...                       # Demais módulos DAO (plantoes, ramais, unidades, impressoras, garantia, fiscalizacao, ferias, viagens, events, map, notifications, senhas, whatsapp)
 │   │
 │   ├── scrapers/                     # Motores de coleta web unificados (Requests + Playwright)
-│   │   ├── otrs_scraper_fast.py      # Coletor HTTP veloz via requests + BeautifulSoup
-│   │   ├── citsmart_scraper.py       # Coletor automatizado via Playwright Chromium headless
+│   │   ├── otrs_scraper_fast.py      # Coletor HTTP veloz via requests + BeautifulSoup com retry
+│   │   ├── otrs_scraper.py           # Referência histórica do coletor OTRS
+│   │   ├── citsmart_scraper.py       # Coletor automatizado via Playwright Chromium (fila + comentários)
 │   │   ├── sharepoint_downloader.py  # Downloader híbrido ultrarrápido (HTTP cache + Playwright)
 │   │   ├── papercut_scraper.py       # Coletor de impressoras via Playwright nativo
 │   │   ├── oxe_scraper.py            # Coletor de ramais OXE via Playwright + API REST
-│   │   ├── plantoes_scraper.py       # Raspador de plantões SIMP via Playwright
+│   │   ├── plantoes_scraper.py       # Raspador de plantões SIMP e matutino
 │   │   ├── ramais_scraper.py         # Extrator de PDFs de ramais com pdfplumber
-│   │   └── unidades_scraper.py       # Coletor de promotorias do portal institucional
+│   │   ├── unidades_scraper.py       # Coletor de promotorias do portal institucional
+│   │   └── faq_scraper.py            # Coletor da base de FAQs/manuais do SharePoint
 │   │
-│   ├── services/                     # Serviços de segundo plano
-│   │   ├── cron_scheduler.py         # BancadaCronDaemon com execução autônoma
-│   │   ├── evolution_client.py       # Cliente da Evolution API para WhatsApp
-│   │   └── member_matcher.py         # Algoritmo de fuzzy matching de técnicos
+│   ├── services/                     # Serviços corporativos e daemons de segundo plano
+│   │   ├── cron_scheduler.py         # BancadaCronDaemon com execução autônoma e locks por domínio
+│   │   ├── ticket_enrichment.py      # Enriquecimento em cascata (sAMAccountName, IP, Hostname, datas BR)
+│   │   ├── faq_markdown.py           # Leitura, deduplicação, mídias e exportação HTML standalone de FAQs .md
+│   │   ├── ad_ldap_service.py        # Autenticação e sincronização Active Directory (LDAPv3)
+│   │   ├── sccm_service.py           # Integração WMI/CIM e importação de inventário SCCM
+│   │   ├── ics_export.py             # Exportação e publicação de calendário RFC 5545 (.ics)
+│   │   ├── evolution_client.py       # Cliente fail-closed da Evolution API para WhatsApp
+│   │   └── member_matcher.py         # Correspondência de membros da equipe da Bancada STI
 │   │
-│   ├── syncs/                        # Workers assíncronos das rotinas de sincronização
-│   ├── tabs/                         # 16 abas funcionais modulares da interface Streamlit
+│   ├── syncs/                        # Workers assíncronos das rotinas de sincronização (11 módulos)
+│   ├── tabs/                         # 20 abas funcionais modulares da interface Streamlit
+│   ├── protocol_handler/             # Disparador Windows bancada:// (bancada-launcher.ps1 + .reg/.cmd)
 │   └── scripts_powershell/           # Automações remotas em PowerShell (UTF-8 com BOM)
 │
 ├── tests/                            # Suíte unificada de testes automatizados
 │   ├── run_all.py                    # Runner mestre de validação com relatório ANSI
-│   ├── test_helpers.py               # Mocks universais para execução isolada
-│   ├── unit/                         # Testes unitários (BD, IA campeã, crypto, ausência de Selenium)
-│   ├── integration/                  # Testes de integração (calendários ICS, variáveis de ambiente)
-│   ├── components/                   # Testes de abas e componentes Streamlit
-│   ├── scripts/                      # Testes de integridade de scripts PowerShell
-│   └── services/                     # Testes dos workers de serviço (Cron Daemon)
+│   ├── test_helpers.py               # Mocks universais para execução isolada/portátil
+│   ├── unit/                         # Testes unitários (BD, IA campeã, crypto, API, OXE, FAQ Markdown, etc.)
+│   ├── integration/                  # Testes de integração (ICS, Docker, .env e barreira Docs as Code)
+│   ├── components/                   # Testes de abas, caches e componentes Streamlit
+│   ├── scripts/                      # Testes de integridade de scripts PowerShell e deploy
+│   └── services/                     # Testes dos workers de serviço (Cron Daemon, SCCM, WhatsApp)
 │
 └── util/
-    ├── migracoes/                    # Scripts de migração de schema (SQLite -> PostgreSQL)
-    └── comparar_scrapers.py          # Benchmark comparativo de performance
+    ├── arquivos/                     # Conversor PDF -> PNG (converter_pdf.py)
+    ├── deploy/                       # Migração inicial WSL -> WSL (migrar_para_producao.sh)
+    ├── diagnosticos/                 # Diagnósticos de datas e JSON FullCalendar
+    ├── limpeza_banco/                # Expurgo de chamados automáticos, impressoras, plantões e NaN
+    ├── migracoes/                    # Migrações SQLite -> PostgreSQL, datas ISO e unidades manuais
+    ├── rede_firewall/                # Automação de portproxy/firewall Windows para WSL2
+    ├── comparar_scrapers.py          # Benchmark comparativo OTRS Fast vs legado
+    ├── comparar_sharepoint_downloaders.py # Benchmark do downloader híbrido SharePoint
+    └── schema_sqlite.sql             # Schema de referência SQLite
 ```
 
 ---
@@ -288,11 +327,17 @@ O sistema foi desenhado para operação **100% conteinerizada**, com containers 
    ./00-iniciar.sh
    ```
 
-4. **Atalhos por Linha de Comando:**
-   - `./00-iniciar.sh -s` : Abre o configurador interativo de senhas no cofre.
-   - `./00-iniciar.sh -t` : Executa a suíte completa de testes automatizados.
-   - `./00-iniciar.sh -b` : Força a reconstrução limpa das imagens Docker.
+4. **Atalhos e Flags CLI (`00-iniciar.sh` e `src/tag_classifier.py`):**
+   - `./00-iniciar.sh --start` (ou `-s`) : Inicia o Sistema Bancada (Dashboard Streamlit + stack Docker).
+   - `./00-iniciar.sh --build` (ou `-b`) : Reconstrói a imagem `web` e inicia o sistema.
+   - `./00-iniciar.sh --config-senhas` (ou `--senhas`, `-p`) : Abre o configurador interativo de senhas no cofre.
+   - `./00-iniciar.sh --orquestrador` (ou `-o`) : Executa a esteira de coleta e classificação de chamados (`orquestrador.py`).
+   - `./00-iniciar.sh --rebuild` (ou `-r`) : Força a reconstrução limpa das imagens Docker (`--no-cache`).
+   - `./00-iniciar.sh --down` (ou `--stop`, `-d`) : Encerra os contêineres preservando os volumes.
+   - `./00-iniciar.sh --tests` (ou `--test`, `-t`) : Executa a suíte completa de testes automatizados (`tests/run_all.py`).
    - `./00-iniciar.sh --deploy` (ou `-dp`) : Sincroniza alterações de código via SSH/`rsync` para a máquina WSL de produção e atualiza os containers `web` e `api` sem sobrescrever `.env`, `.secret.key` ou dados.
+   - `./00-iniciar.sh --help` (ou `-h`) : Exibe a ajuda completa das opções CLI.
+   - `docker exec bancada_streamlit_app python src/tag_classifier.py --tune` : Executa a recalibração profunda da IA via `GridSearchCV`.
    - `./util/deploy/migrar_para_producao.sh` : Executa a migração inicial completa (código, segredos, dados e volumes Docker) para uma nova máquina WSL de produção.
 
 ---
@@ -326,25 +371,14 @@ docker compose down
 
 ## 🧪 6. Suíte de Testes Automatizados
 
-O repositório conta com uma política de integridade contínua: **qualquer modificação exige 100% de sucesso na suíte de testes (0 falhas, 0 erros)**.
+O repositório conta com uma política de integridade contínua (incluindo barreira automática **"Docs as Code"** em `tests/integration/test_docs_as_code.py`): **qualquer modificação exige 100% de sucesso na suíte de testes (0 falhas, 0 erros)**.
 
-Para rodar todos os testes dentro do contêiner Docker:
+Para rodar todos os testes dentro do contêiner Docker (ou localmente em CI/sandbox com mocks portáteis):
 
 ```bash
 docker exec bancada_streamlit_app python tests/run_all.py
-```
-
-### Exemplo de Saída:
-```text
-=================================================================
-RESUMO GERAL DA VALIDAÇÃO DO SISTEMA BANCADA STI:
-• Total de Testes Executados : 106
-• Sucesso Total              : 106
-• Falhas                     : 0
-• Erros                      : 0
-• Duração Total              : ~58s
-=================================================================
-🎉 PARABÉNS! TODOS OS TESTES PASSARAM COM 100% DE SUCESSO!
+# Ou fora do Docker (CI / sandbox):
+python3 tests/run_all.py
 ```
 
 ---
@@ -353,13 +387,31 @@ RESUMO GERAL DA VALIDAÇÃO DO SISTEMA BANCADA STI:
 
 Para guias detalhados, especificações de engenharia e manuais passo a passo, explore a documentação na pasta **[`Docs/`](Docs/README.md)**:
 
-| Diretório | Descrição | Link |
-| :--- | :--- | :--- |
-| **Arquitetura** | Modelagem do banco híbrido, pipeline de IA, segurança e DCOM | [Docs/arquitetura/](Docs/arquitetura/) |
-| **Guias** | Manuais operacionais, deploy Docker em produção e esteira de chamados | [Docs/guias/](Docs/guias/) |
-| **Testes** | Arquitetura de testes automatizados, mocks universais e validações | [Docs/testes/](Docs/testes/) |
-| **Issues & Backlog** | Histórico consolidado de sprints, marcos entregues e roadmap | [Docs/issues/](Docs/issues/) |
-| **Diretrizes AGENTS** | Ciclo de 4 etapas obrigatório para agentes de programação | [AGENTS.md](AGENTS.md) |
+### 🏛️ Arquitetura (`Docs/arquitetura/`)
+- [Dossiê de Contexto Global da Arquitetura](Docs/arquitetura/dossie_arquitetura_sistema.md)
+- [Modelagem do Banco de Dados Híbrido (PostgreSQL & SQLite)](Docs/arquitetura/modelagem_banco_de_dados_hibrido.md)
+- [Pipeline de Inteligência Artificial e Classificação de TAGs](Docs/arquitetura/pipeline_ia_classificacao_tags.md)
+- [Enriquecimento de Chamados, Serviços Corporativos e Notificações](Docs/arquitetura/enriquecimento_chamados_e_notificacoes.md)
+- [Segurança, Criptografia e Cofre de Credenciais](Docs/arquitetura/seguranca_criptografia_e_cofre.md)
+- [Automação Remota, PowerShell e Integração SCCM/WMI](Docs/arquitetura/automacao_remota_powershell_e_wmi.md)
+- [API REST de Integração (`src/api/`)](Docs/arquitetura/api_rest_integracao.md)
+
+### 📖 Guias Operacionais (`Docs/guias/`)
+- [Instalação, Deploy Docker e WSL → WSL](Docs/guias/instalacao_e_deploy_docker.md)
+- [Esteira de Chamados e Motores de Scraping](Docs/guias/esteira_chamados_e_scrapers.md)
+- [Gestão de Bancada, Redistribuição, Entregas DMP e Termos](Docs/guias/gestao_bancada_redistribuicao_termos.md)
+- [Agendador de Tarefas em Segundo Plano (BancadaCronDaemon)](Docs/guias/agendador_cron_daemon_e_tarefas.md)
+- [Central Telefônica Alcatel-Lucent OXE e Catálogo de Ramais](Docs/guias/central_telefonica_oxe_e_ramais.md)
+- [Manuais em Markdown, Base de FAQs e Exportação HTML](Docs/guias/manuais_markdown_e_faqs.md)
+- [Manutenção e Limpeza do Banco de Dados](Docs/guias/manutencao_e_limpeza_banco.md)
+- [Migração de Dados e Correção de Datas](Docs/guias/migracao_dados_e_correcao_datas.md)
+- [Utilitários, Conversão de Arquivos, Validações e Benchmarks](Docs/guias/conversao_arquivos_e_validacao.md)
+
+### 🧪 Testes, Governança & Roadmap (`Docs/testes/`, `Docs/issues/`)
+- [Guia da Suíte de Testes Automatizados e Barreira Docs as Code](Docs/testes/suite_de_testes_automatizados.md)
+- [Backlog, Histórico de Entregas e Roadmap](Docs/issues/backlog_e_historico_de_issues.md)
+- [Histórico de Sprints Legadas (#1 a #12)](Docs/issues/historico_sprints_legadas.md)
+- [Diretrizes de Engenharia e Definition of Done (`AGENTS.md`)](AGENTS.md)
 
 ---
 

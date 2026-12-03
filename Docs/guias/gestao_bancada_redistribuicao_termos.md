@@ -1,7 +1,13 @@
 # Guia de Gestão de Bancada, Redistribuição e Termos
 
 > **Módulo:** [`src/tabs/redistribuicao.py`](../../src/tabs/redistribuicao.py)  
+> **Relatório DMP / Patrimônio:** [`src/components/dmp_patrimonio_report.py`](../../src/components/dmp_patrimonio_report.py)  
 > **DAO:** [`src/database/donations_db.py`](../../src/database/donations_db.py)
+
+<!-- doc-ref: src/components/dmp_patrimonio_report.py::parse_patrimonios_input -->
+<!-- doc-ref: src/components/dmp_patrimonio_report.py::format_brazilian_datetime -->
+<!-- doc-ref: src/components/dmp_patrimonio_report.py::query_dmp_patrimonio_report -->
+<!-- doc-ref: src/components/dmp_patrimonio_report.py::build_dmp_report_html -->
 
 ---
 
@@ -12,13 +18,14 @@ O módulo de **Redistribuição & Bancada** gerencia o ciclo de vida físico de 
 1. **Equipamentos em Bancada:** Máquinas recebidas do interior ou sede para testes, formatação ou troca de peças.
 2. **Preparo para Doação:** Máquinas revisadas e higienizadas destinadas a instituições beneficentes, escolas ou prefeituras conveniadas.
 3. **Preparo para Baixa Patrimonial:** Equipamentos obsoletos ou irrecuperáveis que passarão por descarte ecológico ou leilão.
-4. **Cálculo Logístico de Rotas:** Otimização do itinerário para transporte e entrega em comarcas do interior.
+4. **Entregas ao DMP & Relatório Consolidado de Patrimônios:** Registro estruturado na tabela `entregas_dmp` e cruzamento multi-origem (`query_dmp_patrimonio_report` / `build_dmp_report_html` em `src/components/dmp_patrimonio_report.py`) unindo SCCM, Active Directory e planilha de doações.
+5. **Cálculo Logístico de Rotas:** Otimização do itinerário para transporte e entrega em comarcas do interior.
 
 ---
 
 ## 📋 2. Modal de Preparação & Geração de HTML para o DMP (OTRS)
 
-Ao finalizar a preparação de um lote de máquinas, o analista clica em **"📝 Gerar Texto do Chamado"**. O sistema gera automaticamente um assunto padronizado e um bloco HTML estilizado pronto para colagem no chamado:
+Ao finalizar a preparação de um lote de máquinas, o analista clica em **"📝 Gerar Texto do Chamado"**. O sistema oferece filtros avançados (data de preparo, movimentação, equipamento, unidade) e gera automaticamente um assunto padronizado e um bloco HTML estilizado pronto para colagem no chamado:
 
 ### Campos e Colunas do Relatório:
 - **`#`**: Numeração sequencial ordinal.
@@ -36,7 +43,7 @@ Para todos os lotes que envolvem computadores/notebooks, o relatório insere aut
 
 ### Como Utilizar:
 1. Na aba **Redistribuição**, acesse o painel **Gerador de Texto (Preparo)** na barra lateral.
-2. Selecione a **Data de Preparo** do lote.
+2. Selecione a **Data de Preparo** e eventuais filtros avançados do lote.
 3. Clique em **"📝 Gerar Texto do Chamado"**.
 4. O modal exibirá o assunto do chamado, o texto renderizado e o código-fonte HTML.
 5. No chamado correspondente no **OTRS**:
@@ -54,10 +61,10 @@ O sistema calcula distâncias entre a sede (Campo Grande) e as comarcas do inter
 
 ---
 
-## 📊 4. Sincronização da Planilha de Doações e Baixas
+## 📊 4. Sincronização Incremental da Planilha de Doações e Baixas
 
 A planilha de doações pode ser sincronizada via link oficial do SharePoint ou por arquivo local/OneDrive:
 - **Prioridade 1:** Link do SharePoint ou caminho configurado na aba **Configurações > 📂 SharePoint & Planilhas** (`DONATIONS_EXCEL_RELATIVE_PATH`).
 - **Prioridade 2 (Fallback):** Variável `DONATIONS_EXCEL_RELATIVE_PATH` no arquivo `.env`.
-- **Download Automatizado:** Ao informar uma URL do SharePoint (`https://...`), o robô (`src/syncs/sync_donations.py`) efetua o download para `uploads/doacoes_redistribuicao.xlsx` e sincroniza a base de dados mantendo os dados protegidos contra caminhos corrompidos.
+- **Download & Sincronização Incremental:** Ao informar uma URL do SharePoint (`https://...`), o robô (`src/syncs/sync_donations.py`) efetua o download para `uploads/doacoes_redistribuicao.xlsx` e executa sincronização incremental na base de dados (`donations_db.py`), preservando registros e evitando sobrescritas destrutivas.
 
