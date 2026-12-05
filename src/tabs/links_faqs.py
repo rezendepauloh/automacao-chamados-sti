@@ -237,6 +237,17 @@ def _fetch_markdown_faqs_from_sharepoint(
     def _quote_odata_path(path_str: str) -> str:
         return path_str.replace("'", "''")
 
+    def _is_auth_redirect_or_denied(resp) -> bool:
+        if resp.status_code in (401, 403):
+            return True
+        final_url = (getattr(resp, "url", "") or "").lower()
+        if "login.microsoftonline.com" in final_url or "_layouts/15/authenticate.aspx" in final_url:
+            return True
+        c_type = (resp.headers.get("content-type") or "").lower()
+        if resp.status_code == 200 and "json" not in c_type and "html" in c_type:
+            return True
+        return False
+
     # 1. Descobre todos os arquivos .md nas subpastas
     def _discover_md_folder(folder_rel_url: str, top_folder: str = ""):
         nonlocal auth_failed
@@ -249,7 +260,11 @@ def _fetch_markdown_faqs_from_sharepoint(
             headers=headers,
             timeout=20,
         )
-        if r_files.status_code in (401, 403):
+        if _is_auth_redirect_or_denied(r_files):
+            logger.warning(
+                f"⚠️ Sessão SharePoint recusada/redirecionada ao listar arquivos de '{folder_rel_url}' "
+                f"(status={r_files.status_code}, content-type={r_files.headers.get('content-type', '')})."
+            )
             auth_failed = True
             return
 
@@ -261,13 +276,21 @@ def _fetch_markdown_faqs_from_sharepoint(
                 f_rel = f_obj.get("ServerRelativeUrl", "")
                 if f_rel:
                     discovered.append((fn, f_rel, top_folder or "geral"))
+        else:
+            logger.warning(
+                f"⚠️ API SharePoint retornou status {r_files.status_code} ao listar arquivos de '{folder_rel_url}'."
+            )
 
         r_fold = session.get(
             f"{site_url}/_api/web/GetFolderByServerRelativeUrl('{escaped_folder}')/Folders",
             headers=headers,
             timeout=20,
         )
-        if r_fold.status_code in (401, 403):
+        if _is_auth_redirect_or_denied(r_fold):
+            logger.warning(
+                f"⚠️ Sessão SharePoint recusada/redirecionada ao listar subpastas de '{folder_rel_url}' "
+                f"(status={r_fold.status_code})."
+            )
             auth_failed = True
             return
 
@@ -280,8 +303,14 @@ def _fetch_markdown_faqs_from_sharepoint(
                 if not sub_rel:
                     continue
                 _discover_md_folder(sub_rel, top_folder or s_name)
+        else:
+            logger.warning(
+                f"⚠️ API SharePoint retornou status {r_fold.status_code} ao listar subpastas de '{folder_rel_url}'."
+            )
 
+    logger.info(f"🔎 Varrendo pasta Markdown no SharePoint: '{base_norm}' (site: '{site_url}')...")
     _discover_md_folder(base_norm, "")
+    logger.info(f"📄 Descobertos {len(discovered)} arquivo(s) .md no SharePoint (auth_failed={auth_failed}).")
     if auth_failed or not discovered:
         return [], auth_failed
 
@@ -396,23 +425,12 @@ def sync_sharepoint_catalog_via_api() -> dict:
                 f"(de {len(md_raw_items)} arquivos encontrados; {mirrored} espelhados em '{MARKDOWN_FAQ_DIR}')."
             )
         else:
-            # Fallback local (pasta cache uploads/faq/manuais_markdown ou OneDrive local)
-            local_md_items = scan_local_markdown_faqs(
-                MARKDOWN_FAQ_DIR, sp_base_rel_path=md_base_rel, sp_host=sp_host
+            err_msg = (
+                f"Não foi possível obter os Manuais Markdown da API REST do SharePoint em '{md_base_rel}'. "
+                "Verifique os cookies/credenciais Microsoft (CITSMART_EMAIL / PASSWORD) e o caminho MARKDOWN_FAQ_PATH."
             )
-            if local_md_items:
-                stats["faqs"] = _persist_markdown_faqs_to_db(cursor, conn, local_md_items)
-                logger.info(
-                    f"📂 Manuais Markdown carregados da pasta local '{MARKDOWN_FAQ_DIR}': {stats['faqs']} únicos."
-                )
-            elif not cookies:
-                return {
-                    "success": False,
-                    "error": "Cookies de autenticação do SharePoint não encontrados e nenhum manual Markdown local disponível.",
-                }
-
-        if not cookies:
-            return {"success": True, "stats": stats}
+            logger.error(f"❌ {err_msg}")
+            return {"success": False, "error": err_msg, "stats": stats}
 
         # -------------------------------------------------------------
         # 2. Sincroniza VÍDEOS FAQ (Pastas e Arquivos)
@@ -669,6 +687,50 @@ def prefetch_markdown_images_parallel(
             except Exception:
                 pass
     return downloaded
+
+
+def get_local_image_as_base64_only(img_url: str, faq_slug: str = "Geral") -> str:
+    """
+    Lê a imagem apenas do cache local em `uploads/faq/imagens/` (sem fazer requisições HTTP).
+    Usado após o pré-download paralelo para evitar retentativas lentas na renderização do modal.
+    """
+    if not img_url:
+        return ""
+    img_url = normalize_sharepoint_url(img_url)
+    clean_filename = unquote(img_url.split("/")[-1].split("?")[0])
+    clean_filename = re.sub(r'[\\/*?:"<>|]', '_', clean_filename)
+    if not clean_filename:
+        clean_filename = f"img_{hashlib.md5(img_url.encode('utf-8')).hexdigest()[:12]}.jpg"
+
+    slug = slugify_faq_title(faq_slug)
+    dest_file = IMAGE_FAQ_DIR / slug / clean_filename
+    if dest_file.exists() and dest_file.stat().st_size > 0:
+        return get_image_as_base64(dest_file)
+
+    decoded_url = unquote(img_url.split("?")[0])
+    if "Imagens FAQ/" in decoded_url:
+        rel_after_imgs = decoded_url.split("Imagens FAQ/", 1)[1].lstrip("/")
+        if rel_after_imgs and ".." not in Path(rel_after_imgs).parts:
+            mirrored_file = IMAGE_FAQ_DIR / rel_after_imgs
+            if mirrored_file.exists() and mirrored_file.is_file() and mirrored_file.stat().st_size > 0:
+                return get_image_as_base64(mirrored_file)
+
+    root_legacy = IMAGE_FAQ_DIR / clean_filename
+    if root_legacy.exists() and root_legacy.is_file() and root_legacy.stat().st_size > 0:
+        return get_image_as_base64(root_legacy)
+    return ""
+
+
+@st.cache_data(ttl=300, max_entries=100, show_spinner=False)
+def _render_markdown_modal_cached(content_hash: str, raw_content: str, faq_title: str, md_url: str) -> str:
+    """Cacheia o HTML/Markdown renderizado do tutorial para abertura instantânea e zoom A+/A- sem lag."""
+    return render_markdown_for_streamlit(
+        raw_content,
+        faq_title=faq_title,
+        md_server_rel_url=md_url,
+        image_loader=get_local_image_as_base64_only,
+        video_loader=ensure_sharepoint_video_cached,
+    )
 
 
 def ensure_sharepoint_video_cached(video_url: str, faq_slug: str = "Geral") -> str:
@@ -1348,138 +1410,39 @@ def render_faq_page():
 
         st.sidebar.markdown("---")
         st.sidebar.markdown("## 📥 Mídia Offline")
-        if st.sidebar.button("🔄 Sincronizar Mídias dos FAQs", width="stretch", help="Baixa e atualiza as imagens e vídeos de todos os FAQs do SharePoint usando os cookies da sua sessão ativa, organizados por pasta de cada tutorial."):
+        if st.sidebar.button("🔄 Sincronizar Mídias dos FAQs", width="stretch", help="Baixa em paralelo as imagens e vídeos referenciados nos Manuais Markdown (.md) usando sua sessão autenticada do SharePoint."):
             with st.spinner("Sincronizando mídias dos FAQs autenticados..."):
                 cookies = get_sharepoint_cookies()
                 if not cookies:
-                    st.sidebar.error("Nenhum cookie de sessão encontrado no navegador.")
+                    md_setting_btn = get_spreadsheet_setting("MARKDOWN_FAQ_PATH", "") or MARKDOWN_FAQ_URL
+                    cookies = _renew_sharepoint_cookies_dict(md_setting_btn or extract_sharepoint_site_url(md_setting_btn))
+                if not cookies:
+                    st.sidebar.error("Não foi possível autenticar no SharePoint. Verifique CITSMART_EMAIL e PASSWORD nas Configurações.")
                 else:
                     sucessos_img = 0
                     sucessos_vid = 0
-                    headers = {
-                        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:130.0) Gecko/20100101 Firefox/130.0",
-                        "Accept": "*/*"
-                    }
                     IMAGE_FAQ_DIR.mkdir(parents=True, exist_ok=True)
                     VIDEO_FAQ_DIR.mkdir(parents=True, exist_ok=True)
-                    
+
                     for _, r in df_faqs.iterrows():
                         content = r.get("conteudo") or ""
                         faq_tit = r.get("titulo") or "Geral"
-                        faq_slug = slugify_faq_title(faq_tit)
-                        target_img_folder = IMAGE_FAQ_DIR / faq_slug
-                        target_vid_folder = VIDEO_FAQ_DIR / faq_slug
-                        target_img_folder.mkdir(parents=True, exist_ok=True)
-                        target_vid_folder.mkdir(parents=True, exist_ok=True)
-                        
-                        # 1. Sincronização de Imagens e Vídeos (suporte nativo a Markdown .md + fallback HTML legado)
-                        img_candidates = []
-                        vid_candidates = []
                         if not is_html_faq_content(content):
-                            md_imgs, md_vids = extract_markdown_media_references(
+                            sucessos_img += prefetch_markdown_images_parallel(
+                                content,
+                                faq_slug=faq_tit,
+                                md_server_rel_url=r.get("url") or "",
+                            )
+                            _, md_vids = extract_markdown_media_references(
                                 content, md_server_rel_url=r.get("url") or ""
                             )
-                            img_candidates.extend(md_imgs)
-                            vid_candidates.extend(md_vids)
-                        else:
-                            soup_sync = BeautifulSoup(content, "html.parser") if BeautifulSoup else None
-                            if soup_sync:
-                                for div in soup_sync.find_all("div", class_="imagePlugin"):
-                                    u = div.get("data-imageurl")
-                                    if u:
-                                        img_candidates.append(u)
-                                for img in soup_sync.find_all("img"):
-                                    src = img.get("src") or img.get("data-sp-originalimgsrc")
-                                    if src and "userphoto.jpg" not in src and "fabric-cdn-prod" not in src and img.get("data-automation-id") != "lowQualityImagePlaceholder":
-                                        img_candidates.append(src)
-                                for v_emb in soup_sync.find_all("div", class_="sp-video-embed"):
-                                    vu = v_emb.get("data-videourl")
-                                    if vu:
-                                        vid_candidates.append(vu)
-                                for div in soup_sync.find_all(lambda t: t.name == "div" and any(k.endswith("controldata") for k in t.attrs)):
-                                    for k, val in div.attrs.items():
-                                        if k.endswith("controldata"):
-                                            try:
-                                                c_obj = json.loads(val)
-                                                props = c_obj.get("properties", {})
-                                                if isinstance(props, dict):
-                                                    furl = props.get("file") or props.get("serverRelativeUrl") or props.get("url")
-                                                    if furl and any(str(furl).lower().endswith(ext) for ext in [".mp4", ".mov", ".webm", ".avi"]):
-                                                        vid_candidates.append(furl)
-                                            except Exception:
-                                                pass
-                            else:
-                                img_candidates = re.findall(r'data-imageurl="([^"]+)"', content) + re.findall(r'src="([^"]+sharepoint\.com[^"]+)"', content)
-                                vid_candidates = re.findall(r'data-videourl="([^"]+)"', content)
+                            for vu in md_vids:
+                                _, local_v = ensure_sharepoint_video_cached(vu, faq_slug=faq_tit)
+                                if local_v and Path(local_v).exists():
+                                    sucessos_vid += 1
 
-                        for u in set(img_candidates):
-                            u = normalize_sharepoint_url(u)
-                            if not u:
-                                continue
-                            clean_fn = unquote(u.split("/")[-1].split("?")[0])
-                            clean_fn = re.sub(r'[\\/*?:"<>|]', '_', clean_fn)
-                            if not clean_fn:
-                                clean_fn = f"img_{hashlib.md5(u.encode('utf-8')).hexdigest()[:12]}.jpg"
-                            dest = target_img_folder / clean_fn
-
-                            root_legacy = IMAGE_FAQ_DIR / clean_fn
-                            if not dest.exists() and root_legacy.exists() and root_legacy.is_file() and root_legacy.stat().st_size > 0:
-                                try:
-                                    shutil.copy2(root_legacy, dest)
-                                    sucessos_img += 1
-                                    continue
-                                except Exception:
-                                    pass
-
-                            if not dest.exists() or dest.stat().st_size == 0:
-                                try:
-                                    resp = requests.get(u, cookies=cookies, headers=headers, timeout=12)
-                                    if resp.status_code == 200 and len(resp.content) > 100:
-                                        with open(dest, "wb") as f_out:
-                                            f_out.write(resp.content)
-                                        sucessos_img += 1
-                                except Exception:
-                                    pass
-                            else:
-                                sucessos_img += 1
-
-                        for vu in set(vid_candidates):
-                            vu = normalize_sharepoint_url(vu)
-                            if not vu:
-                                continue
-                            clean_vfn = unquote(vu.split("/")[-1].split("?")[0])
-                            clean_vfn = re.sub(r'[\\/*?:"<>|]', '_', clean_vfn)
-                            if not clean_vfn:
-                                clean_vfn = f"vid_{hashlib.md5(vu.encode('utf-8')).hexdigest()[:12]}.mp4"
-                            dest_v = target_vid_folder / clean_vfn
-
-                            # Verifica se já existe em qualquer subpasta de vídeo
-                            if not dest_v.exists() and VIDEO_FAQ_DIR.exists():
-                                for existing in VIDEO_FAQ_DIR.rglob(clean_vfn):
-                                    if existing.is_file() and existing.stat().st_size > 1000:
-                                        try:
-                                            if existing != dest_v:
-                                                shutil.copy2(existing, dest_v)
-                                            break
-                                        except Exception:
-                                            pass
-
-                            if not dest_v.exists() or dest_v.stat().st_size < 1000:
-                                try:
-                                    resp_v = requests.get(vu, cookies=cookies, headers=headers, stream=True, timeout=35)
-                                    if resp_v.status_code == 200:
-                                        with open(dest_v, "wb") as f_out_v:
-                                            for chunk in resp_v.iter_content(chunk_size=65536):
-                                                if chunk:
-                                                    f_out_v.write(chunk)
-                                        if dest_v.exists() and dest_v.stat().st_size > 1000:
-                                            sucessos_vid += 1
-                                except Exception:
-                                    pass
-                            else:
-                                sucessos_vid += 1
-
-                    st.sidebar.success(f"🎉 Sincronização concluída: {sucessos_img} imagem(ns) e {sucessos_vid} vídeo(s) organizados por pasta!")
+                    st.cache_data.clear()
+                    st.sidebar.success(f"🎉 Mídias sincronizadas: {sucessos_img} imagem(ns) nova(s) e {sucessos_vid} vídeo(s) em cache!")
                     time.sleep(1)
                     st.rerun()
 
@@ -1527,23 +1490,34 @@ def render_faq_page():
                         st.rerun(scope="fragment")
                 with tb4:
                     if raw_content.strip():
-                        export_html_str = export_markdown_to_standalone_html(
-                            md_text=raw_content,
-                            title=faq_item.get('titulo', 'Tutorial'),
-                            category=faq_item.get('tipo_faq', 'Geral'),
-                            md_server_rel_url=faq_item.get('url', ''),
-                            image_loader=ensure_sharepoint_image_cached,
-                        )
-                        export_fname = f"{slugify_faq_title(faq_item.get('titulo', 'tutorial'))}_offline.html"
-                        st.download_button(
-                            "📦 Exportar HTML",
-                            data=export_html_str.encode("utf-8"),
-                            file_name=export_fname,
-                            mime="text/html",
-                            key=f"faq_export_html_{faq_id}",
-                            width="stretch",
-                            help="Baixar tutorial em HTML autocontido offline com índice lateral, imagens embutidas e botão Voltar ao Topo.",
-                        )
+                        export_ready_key = f"faq_export_ready_{faq_id}"
+                        if st.session_state.get(export_ready_key):
+                            export_html_str = export_markdown_to_standalone_html(
+                                md_text=raw_content,
+                                title=faq_item.get('titulo', 'Tutorial'),
+                                category=faq_item.get('tipo_faq', 'Geral'),
+                                md_server_rel_url=faq_item.get('url', ''),
+                                image_loader=get_local_image_as_base64_only,
+                            )
+                            export_fname = f"{slugify_faq_title(faq_item.get('titulo', 'tutorial'))}_offline.html"
+                            st.download_button(
+                                "⬇️ Baixar HTML",
+                                data=export_html_str.encode("utf-8"),
+                                file_name=export_fname,
+                                mime="text/html",
+                                key=f"faq_dl_html_{faq_id}",
+                                width="stretch",
+                                help="Clique para salvar o arquivo HTML offline autocontido.",
+                            )
+                        else:
+                            if st.button(
+                                "📦 Exportar HTML",
+                                key=f"faq_prep_html_{faq_id}",
+                                width="stretch",
+                                help="Prepara o tutorial em HTML autocontido offline com índice lateral, imagens embutidas e botão Voltar ao Topo.",
+                            ):
+                                st.session_state[export_ready_key] = True
+                                st.rerun(scope="fragment")
                     else:
                         st.button("📦 Exportar HTML", key=f"faq_export_disabled_{faq_id}", width="stretch", disabled=True)
                 with tb5:
@@ -1640,12 +1614,12 @@ def render_faq_page():
                         parsed_html = parse_sharepoint_content(raw_content, faq_slug=faq_item.get('titulo', 'Geral'))
                         st.markdown(f'<div class="faq-container">{parsed_html}</div>', unsafe_allow_html=True)
                     else:
-                        rendered_md = render_markdown_for_streamlit(
+                        c_hash = hashlib.md5(raw_content.encode("utf-8")).hexdigest()
+                        rendered_md = _render_markdown_modal_cached(
+                            c_hash,
                             raw_content,
-                            faq_title=faq_item.get('titulo', 'Geral'),
-                            md_server_rel_url=faq_item.get('url', ''),
-                            image_loader=ensure_sharepoint_image_cached,
-                            video_loader=ensure_sharepoint_video_cached,
+                            faq_item.get('titulo', 'Geral'),
+                            faq_item.get('url', ''),
                         )
                         st.markdown(rendered_md, unsafe_allow_html=True)
                 else:
@@ -1686,7 +1660,8 @@ def render_faq_page():
                             if st.button("📖 Ler Tutorial", key=f"btn_read_{row['id']}", width='stretch'):
                                 open_faq_modal(row['id'])
                         with c_btn2:
-                            st.link_button("🔗 SharePoint ↗", url=row["url"], width='stretch')
+                            card_sp_url = extract_sharepoint_origin_url(str(row.get("conteudo") or ""), fallback_url=row["url"])
+                            st.link_button("🔗 SharePoint ↗", url=card_sp_url, width='stretch')
 
 
             render_pagination_controls("faq_sp", cur_p_faq, tot_p_faq, tot_i_faq, items_per_page_faq)

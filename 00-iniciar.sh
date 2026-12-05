@@ -250,7 +250,11 @@ run_tests() {
     clear
     echo -e "${C_CYAN}Executando Suíte Completa de Testes Automatizados...${C_RESET}"
     echo ""
-    if command -v python3 >/dev/null 2>&1; then
+    if docker ps --format '{{.Names}}' 2>/dev/null | grep -qx 'bancada_streamlit_app'; then
+        docker exec bancada_streamlit_app python tests/run_all.py
+    elif docker image inspect automated-otrs-and-citsmart-web:latest >/dev/null 2>&1; then
+        docker run --rm -e DB_TYPE=sqlite -v "$(pwd):/app" -w /app automated-otrs-and-citsmart-web:latest python tests/run_all.py
+    elif command -v python3 >/dev/null 2>&1; then
         python3 tests/run_all.py
     elif command -v python >/dev/null 2>&1; then
         python tests/run_all.py
@@ -342,6 +346,8 @@ deploy_producao() {
 
     # 3. Sincronizar apenas código-fonte e assets via rsync (preservando .env, .secret.key e dados de produção)
     echo -e "${C_YELLOW}[3/4] Enviando atualizações de código via rsync...${C_RESET}"
+    local RSYNC_LOG
+    RSYNC_LOG=$(mktemp)
     rsync -avz \
         -e "ssh $SSH_OPTS" \
         --exclude '.git' \
@@ -361,9 +367,16 @@ deploy_producao() {
         --exclude '*.log' \
         --exclude '*.db' \
         --exclude '*.sqlite' \
-        ./ "${USER}@${HOST}:${DEST_DIR}/"
+        ./ "${USER}@${HOST}:${DEST_DIR}/" | tee "$RSYNC_LOG"
 
-    if [ $? -ne 0 ]; then
+    local RSYNC_EXIT=${PIPESTATUS[0]}
+    local NEED_BUILD=false
+    if grep -Eq '^(Dockerfile|requirements\.txt)$' "$RSYNC_LOG"; then
+        NEED_BUILD=true
+    fi
+    rm -f "$RSYNC_LOG"
+
+    if [ "$RSYNC_EXIT" -ne 0 ]; then
         echo -e "${C_RED}❌ Erro durante a transferência rsync.${C_RESET}"
         read -p "Pressione ENTER para voltar ao menu..." dummy
         return 1
@@ -371,9 +384,14 @@ deploy_producao() {
     echo -e "${C_GREEN}✅ Código sincronizado (dados e segredos de produção preservados)!${C_RESET}"
     echo ""
 
-    # 4. Reconstruir e reiniciar serviços web e api no destino
-    echo -e "${C_YELLOW}[4/4] Atualizando containers web e api na produção...${C_RESET}"
-    ssh -t $SSH_OPTS "${USER}@${HOST}" "cd ${DEST_DIR} && (docker compose up -d --build web api || sudo docker compose up -d --build web api) && docker compose ps"
+    # 4. Atualizar containers web e api no destino (só executa --build se Dockerfile ou requirements.txt mudaram)
+    if [ "$NEED_BUILD" = true ]; then
+        echo -e "${C_YELLOW}[4/4] Dockerfile/requirements.txt alterados — reconstruindo e reiniciando web e api...${C_RESET}"
+        ssh -t $SSH_OPTS "${USER}@${HOST}" "cd ${DEST_DIR} && ((docker compose up -d --build web api || sudo docker compose up -d --build web api) || (echo '⚠️ Build falhou (ex.: proxy/TLS). Reiniciando com imagem atual...' && (docker compose up -d --no-build web api || sudo docker compose up -d --no-build web api) && (docker compose restart web api || sudo docker compose restart web api))) && (docker compose ps || sudo docker compose ps)"
+    else
+        echo -e "${C_YELLOW}[4/4] Reiniciando containers web e api na produção (sem --build desnecessário)...${C_RESET}"
+        ssh -t $SSH_OPTS "${USER}@${HOST}" "cd ${DEST_DIR} && (docker compose up -d --no-build web api || sudo docker compose up -d --no-build web api) && (docker compose restart web api || sudo docker compose restart web api) && (docker compose ps || sudo docker compose ps)"
+    fi
 
     if [ $? -eq 0 ]; then
         echo ""
@@ -398,7 +416,7 @@ show_menu() {
     echo -e "${C_CYAN}${C_BOLD}║${C_RESET}  ${C_GREEN}4${C_RESET} - Reconstruir Docker Compose (--no-cache)                 ${C_CYAN}${C_BOLD}║${C_RESET}"
     echo -e "${C_CYAN}${C_BOLD}║${C_RESET}  ${C_GREEN}5${C_RESET} - Parar sistema (docker compose down)                     ${C_CYAN}${C_BOLD}║${C_RESET}"
     echo -e "${C_CYAN}${C_BOLD}║${C_RESET}  ${C_YELLOW}6${C_RESET} - Executar Testes Automatizados (run_all.py)              ${C_CYAN}${C_BOLD}║${C_RESET}"
-    echo -e "${C_CYAN}${C_BOLD}║${C_RESET}  ${C_MAGENTA}7${C_RESET} - 🚀 Deploy Contínuo em Produção (MPE-64790)                ${C_CYAN}${C_BOLD}║${C_RESET}"
+    echo -e "${C_CYAN}${C_BOLD}║${C_RESET}  ${C_MAGENTA}7${C_RESET} - 🚀 Deploy Contínuo em Produção (MPE-64790)              ${C_CYAN}${C_BOLD}║${C_RESET}"
     echo -e "${C_CYAN}${C_BOLD}║${C_RESET}  ${C_RED}0${C_RESET} - Sair                                                    ${C_CYAN}${C_BOLD}║${C_RESET}"
     echo -e "${C_CYAN}${C_BOLD}╚══════════════════════════════════════════════════════════════╝${C_RESET}"
     echo ""

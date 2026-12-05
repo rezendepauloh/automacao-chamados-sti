@@ -21,7 +21,13 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 import tests.test_helpers  # noqa: F401
-from src.api.app import app, rate_limiter
+try:
+    from src.api.app import app, rate_limiter
+    HAS_API_DEPS = True
+except ImportError:
+    app = None
+    rate_limiter = None
+    HAS_API_DEPS = False
 from src.database.cron_db import setup_cron_tables
 from src.database.impressoras_db import setup_impressoras_table
 from src.database.ramais_db import setup_ramais_table
@@ -94,6 +100,7 @@ def call_asgi(
     return response_status, response_headers, parsed
 
 
+@unittest.skipUnless(HAS_API_DEPS, "Dependências da API REST (pydantic/starlette) não instaladas neste ambiente")
 class TestBancadaRestApi(unittest.TestCase):
     def setUp(self):
         rate_limiter.reset()

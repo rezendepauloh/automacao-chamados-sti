@@ -422,7 +422,7 @@ def render_markdown_for_streamlit(
             caption_html = f'<div class="sp-caption">{safe_alt}</div>' if safe_alt else ""
             return (
                 f'\n<div class="sp-img-card">'
-                f'<img src="{b64_src}" alt="{safe_alt}" class="sp-image" />'
+                f'<img src="{b64_src}" alt="{safe_alt}" class="sp-image" loading="lazy" decoding="async" />'
                 f'{caption_html}'
                 f'</div>\n'
             )

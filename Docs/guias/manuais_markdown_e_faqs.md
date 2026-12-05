@@ -18,10 +18,10 @@
 O módulo de **Links & FAQs** consolida os procedimentos operacionais padrão (POPs) e manuais técnicos da Bancada STI em arquivos **Markdown (`.md`)** hospedados na biblioteca `Manuais Markdown` do SharePoint Online, com espelhamento local em `uploads/faq/manuais_markdown/` e persistência na tabela relacional `faqs`.
 
 ### Principais Capacidades
-- **Integração SharePoint & Fallback Local:** Extração automática do `ServerRelativeUrl` (`extract_sharepoint_folder_rel_path`) e da URL base do site (`extract_sharepoint_site_url`), com varredura local (`scan_local_markdown_faqs`) caso o portal corporativo esteja indisponível.
-- **Deduplicação Inteligente (`deduplicate_markdown_faqs`):** Remove duplicidades entre arquivos com mesmo slug/título, preservando a revisão mais recente ou com maior conteúdo útil.
-- **Resolução de Mídias & Callouts (`render_markdown_for_streamlit`):** Resolve referências relativas de imagens (`uploads/faq/imagens/`) e vídeos (`uploads/faq/videos/`), além de estilizar blocos de alerta estilo GitHub (`> [!TIP]`, `> [!IMPORTANT]`, `> [!WARNING]`, `> [!CAUTION]`, `> [!NOTE]`).
-- **Exportação HTML Standalone (`export_markdown_to_standalone_html`):** Converte qualquer manual Markdown em um único arquivo `.html` autocontido com CSS embutido e imagens inline (Base64) pronto para envio por e-mail, anexação em chamados do OTRS ou distribuição offline.
+- **Integração SharePoint com Renovação Automática:** Extração automática do `ServerRelativeUrl` (`extract_sharepoint_folder_rel_path`) e da URL base do site (`extract_sharepoint_site_url`), detecção de sessão expirada (401/403 ou redirecionamento HTML para `login.microsoftonline.com`) com renovação automática de cookies via Playwright (`sharepoint_downloader.py`) e falha explícita no log caso a API REST não retorne os `.md`.
+- **Deduplicação Inteligente (`deduplicate_markdown_faqs`):** Remove duplicidades entre arquivos com mesmo slug/título (priorizando pastas temáticas sobre `geral/`), preservando a revisão mais completa.
+- **Resolução de Mídias & Callouts (`render_markdown_for_streamlit`):** Resolve referências relativas de imagens (`uploads/faq/imagens/`) e vídeos (`uploads/faq/videos/`) com pré-download paralelo (`prefetch_markdown_images_parallel`), além de estilizar blocos de alerta estilo GitHub (`> [!TIP]`, `> [!IMPORTANT]`, `> [!WARNING]`, `> [!CAUTION]`, `> [!NOTE]`).
+- **Leitor Enriquecido & Exportação HTML Standalone (`export_markdown_to_standalone_html`):** Cabeçalho do modal com controle de fonte (`A-` / `100%` / `A+`), link direto para a página original do SharePoint (`extract_sharepoint_origin_url`) e exportação em `.html` autocontido com índice lateral (TOC + ScrollSpy), botão `↑ Topo`, lightbox para imagens, botão copiar em blocos de código e imagens inline (Base64).
 
 ---
 
