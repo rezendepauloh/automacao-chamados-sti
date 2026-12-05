@@ -4,6 +4,9 @@
 
 FROM python:3.11-slim
 
+ARG APP_VERSION=dev
+LABEL org.opencontainers.image.version="${APP_VERSION}"
+
 # Variáveis de ambiente para comportamento limpo do Python e bypass de inspeção SSL corporativa
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \

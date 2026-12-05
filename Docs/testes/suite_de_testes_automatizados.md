@@ -72,6 +72,7 @@ A suíte está dividida em 5 categorias funcionais descobertas automaticamente p
 ### 5. `tests/integration/` (Integração, Ambiente e Barreira Docs as Code)
 - `test_integration.py`: Geração de calendário `.ics` RFC 5545, chaves críticas do `.env.example` e hardening do `docker-compose.yml`.
 - `test_docs_as_code.py`: **Barreira automática "Docs as Code"** — valida ausência de arquivos órfãos em `Docs/`, títulos `# H1`, integridade de links Markdown relativos, listagem de módulos/daemons/utilitários/testes, cobertura de variáveis no `.env.example`, flags CLI no `README.md` e símbolos em `<!-- doc-ref: caminho::simbolo -->` via AST (Python) e regex (outras linguagens).
+- `test_versioning.py`: Validação de versionamento SemVer (`VERSION`), sincronia de manifestos, labels OCI no `Dockerfile`/`docker-compose.yml` e exigência de atualização de `VERSION` para alterações funcionais no working tree.
 
 ---
 

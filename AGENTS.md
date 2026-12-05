@@ -48,9 +48,13 @@ flowchart TD
   ```
 - **Critério de Aceite:** 100% de sucesso na suíte de testes (0 falhas, 0 erros).
 
-### 4️⃣ Atualizar as Documentações (Sincronização & Persistência)
+### 4️⃣ Atualizar as Documentações e Versionamento (Sincronização & SemVer)
 - Refletir imediatamente nos arquivos de documentação (`AGENTS.md`, `README.md`, `Docs/`, docstrings de módulos e `.env.example`) quaisquer adições de variáveis de ambiente, novas tabelas, parâmetros de algoritmos, flags CLI ou rotas.
 - Manter o resumo de contexto, árvores de diretórios e referências `<!-- doc-ref: caminho/arquivo::simbolo -->` sincronizados.
+- **Incrementar `VERSION` seguindo SemVer (`X.Y.Z`):**
+  - **Patch (`0.0.X`):** correções de bug, ajustes de texto, documentação ou refatorações internas sem novos recursos.
+  - **Minor (`0.X.0`):** nova funcionalidade compatível.
+  - **Major (`X.0.0`):** mudança incompatível (*breaking change*) ou alteração estrutural grande.
 
 ### ✅ Definition of Done (DoD)
 Antes de encerrar qualquer tarefa, o agente **DEVE** cumprir todos os critérios abaixo:
@@ -58,6 +62,7 @@ Antes de encerrar qualquer tarefa, o agente **DEVE** cumprir todos os critérios
 - **Suíte de Testes Verde:** Executar a suíte completa (`docker exec bancada_streamlit_app python tests/run_all.py` ou `python3 tests/run_all.py` em CI/sandbox) com **0 falhas e 0 erros** (incluindo a barreira automática *Docs as Code* em `tests/integration/test_docs_as_code.py`).
 - **Sincronia de Guias (`doc-ref`):** Se o `git diff` alterou comportamento visível, assinaturas ou flags, executar `rg 'doc-ref:' Docs/` e atualizar os guias impactados.
 - **Auditoria de Workspace:** Conferir `git status -sb` e `git diff --stat` antes de responder ao usuário.
+- **Versionamento SemVer (`VERSION`):** Sempre incrementar o arquivo `VERSION` seguindo SemVer (**Patch `0.0.X`** para bugfixes/docs/refatorações internas; **Minor `0.X.0`** para nova funcionalidade compatível; **Major `X.0.0`** para *breaking change* ou alteração estrutural grande).
 - **Política de Git Estrita:** **Nunca executar `git commit` nem `git push` automaticamente** — sempre aguardar solicitação explícita do usuário.
 
 ---
