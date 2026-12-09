@@ -48,6 +48,7 @@ A suíte está dividida em 5 categorias funcionais descobertas automaticamente p
 - `test_donations_ram.py`: Leitura da coluna `Memória RAM` e sincronização de doações a partir de Excel (`skipTest` portátil se `pandas`/`openpyxl` reais estiverem ausentes).
 - `test_faq_markdown.py`: Serviço `src/services/faq_markdown.py` (SharePoint URLs, deduplicação, resolução de mídias, callouts e exportação HTML standalone).
 - `test_ferias.py`: Parser de períodos de férias, detecção de sobreposição de datas e regras de escala.
+- `test_firewall_auth.py`: Detecção de portal cativo FortiGate (`fgtauth`), parsing dinâmico de campos ocultos (`magic`, `4Tredir`), múltiplas tentativas e fallback reativo integrado ao `OTRSClient.login()`.
 - `test_ml_champion_pipeline.py`: Hiperparâmetros do modelo campeão (`LinearSVC` + `TfidfVectorizer`), spaCy em lote, enriquecimento de features (`compose_ticket_text`) e tarefa `retrain_ia_gridsearch` (`skipTest` portátil sem `sklearn`/`pt_core_news_sm`).
 - `test_no_selenium_dependency.py`: Garante que os scrapers e syncs operam sem dependência obrigatória de Selenium.
 - `test_orchestrator_and_utils.py`: Locks/duração do `orquestrador.py`, paginação (`pagination.py`), helpers de `dmp_patrimonio_report.py`, retry HTTP do `OTRSClient`, `central_db.py`, `fiscalizacao_db.py`, `preprocess_oxe.py` e `terminal.py`.

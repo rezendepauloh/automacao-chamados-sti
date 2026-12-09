@@ -143,6 +143,7 @@ automacao-chamados-sti/
 │   ├── services/               # Serviços corporativos e workers em segundo plano
 │   │   ├── cron_scheduler.py   # Daemon de agendamento em segundo plano (tarefas periódicas)
 │   │   ├── faq_markdown.py     # Leitura, deduplicação, mídias e exportação HTML standalone de FAQs (.md)
+│   │   ├── firewall_auth.py    # Autenticação reativa no portal cativo FortiGate (fgtauth)
 │   │   ├── ticket_enrichment.py# Enriquecimento em cascata (sAMAccountName, IP, Hostname, datas BR)
 │   │   ├── ad_ldap_service.py  # Integração Active Directory via LDAPv3
 │   │   ├── sccm_service.py     # Integração WMI/CIM e importação de inventário SCCM

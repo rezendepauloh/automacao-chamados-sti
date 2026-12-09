@@ -56,8 +56,12 @@ class OTRSClient:
         self.base_url = (base_url or OTRS_URL).rstrip("/")
         self.username = username or USERNAME
         self.password = password or PASSWORD
-        self.session = requests.Session()
-        self.session.verify = False
+        self.session = self._build_session()
+        self.authenticated = False
+
+    def _build_session(self) -> requests.Session:
+        session = requests.Session()
+        session.verify = False
         try:
             from requests.adapters import HTTPAdapter
             from urllib3.util.retry import Retry
@@ -70,15 +74,43 @@ class OTRSClient:
                 allowed_methods=["GET", "POST"],
             )
             adapter = HTTPAdapter(max_retries=retry_cfg)
-            self.session.mount("https://", adapter)
-            self.session.mount("http://", adapter)
+            session.mount("https://", adapter)
+            session.mount("http://", adapter)
         except Exception:
             pass
-        self.session.headers.update({
+        session.headers.update({
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
             "Accept-Language": "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7"
         })
-        self.authenticated = False
+        return session
+
+    def _try_firewall_reauth(self) -> bool:
+        """Tenta reautenticar reativamente no portal cativo FortiGate após queda de conexão."""
+        try:
+            from src.services.firewall_auth import authenticate_fortigate_portal
+        except Exception:
+            try:
+                from services.firewall_auth import authenticate_fortigate_portal
+            except Exception:
+                return False
+
+        try:
+            result = authenticate_fortigate_portal(
+                target_url=self.base_url,
+                username=self.username,
+                password=self.password,
+            )
+            if result.authenticated:
+                logger.info(
+                    f"🛡️ Sessão do firewall restabelecida ({result.attempts} tentativa(s)); "
+                    "retomando autenticação no OTRS..."
+                )
+                return True
+            if result.portal_detected:
+                logger.warning(f"⚠️ Portal FortiGate detectado, mas sem liberação: {result.message}")
+        except Exception as fw_exc:
+            logger.warning(f"⚠️ Falha ao verificar portal cativo do firewall: {fw_exc}")
+        return False
 
     def login(self) -> bool:
         login_url = f"{self.base_url}/otrs/index.pl"
@@ -101,6 +133,13 @@ class OTRSClient:
             except requests.exceptions.RequestException as exc:
                 last_exc = exc
                 logger.warning(f"⚠️ Tentativa {attempt}/3 de login HTTP no OTRS falhou ({exc}). Tentando novamente...")
+                if attempt < 3 and self._try_firewall_reauth():
+                    try:
+                        self.session.close()
+                    except Exception:
+                        pass
+                    self.session = self._build_session()
+                    continue
                 time.sleep(2 * attempt)
         if resp is None:
             raise RuntimeError(f"Falha de conexão ao autenticar no OTRS após 3 tentativas: {last_exc}")
