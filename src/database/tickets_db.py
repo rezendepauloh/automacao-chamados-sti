@@ -40,9 +40,19 @@ def setup_database():
         data TEXT,
         autor TEXT,
         texto TEXT,
+        imagens TEXT,
         FOREIGN KEY(chamado_id) REFERENCES chamados(id) ON DELETE CASCADE
     )
     """)
+    conn.commit()
+    try:
+        cursor.execute("ALTER TABLE comentarios ADD COLUMN imagens TEXT")
+        conn.commit()
+    except Exception:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
     
     # -------------------------------------------------------------
     # MIGRAÇÃO E LIMPEZA DE IDs DUPLICADOS COM SUFIXO DECIMAL (.0)
@@ -261,10 +271,12 @@ def save_tickets_to_db(df: pd.DataFrame):
             try:
                 cursor.execute("DELETE FROM comentarios WHERE chamado_id = ?", (cid,))
                 for comment in comments_list:
+                    imgs = comment.get('imagens') or []
+                    imgs_json = json.dumps(imgs, ensure_ascii=False) if isinstance(imgs, list) else str(imgs)
                     cursor.execute("""
-                    INSERT INTO comentarios (chamado_id, data, autor, texto)
-                    VALUES (?, ?, ?, ?)
-                    """, (cid, comment.get('data', ''), comment.get('autor', ''), comment.get('texto', '')))
+                    INSERT INTO comentarios (chamado_id, data, autor, texto, imagens)
+                    VALUES (?, ?, ?, ?, ?)
+                    """, (cid, comment.get('data', ''), comment.get('autor', ''), comment.get('texto', ''), imgs_json))
             except Exception:
                 pass
             
@@ -550,10 +562,12 @@ def save_comments_to_db(chamado_id: str, comments: list):
     from config import clean_otrs_comments
     cleaned_comments = clean_otrs_comments(comments)
     for comment in cleaned_comments:
+        imgs = comment.get('imagens') or []
+        imgs_json = json.dumps(imgs, ensure_ascii=False) if isinstance(imgs, list) else str(imgs)
         cursor.execute("""
-        INSERT INTO comentarios (chamado_id, data, autor, texto)
-        VALUES (?, ?, ?, ?)
-        """, (chamado_id, comment.get('data', ''), comment.get('autor', ''), comment.get('texto', '')))
+        INSERT INTO comentarios (chamado_id, data, autor, texto, imagens)
+        VALUES (?, ?, ?, ?, ?)
+        """, (chamado_id, comment.get('data', ''), comment.get('autor', ''), comment.get('texto', ''), imgs_json))
         
     conn.commit()
     conn.close()
@@ -562,15 +576,39 @@ def get_comments_by_ticket(chamado_id: str) -> list:
     """Retorna todos os comentários de um chamado ordenados por id (filtrando robôs)."""
     conn = get_connection()
     cursor = conn.cursor()
-    cursor.execute("""
-    SELECT data, autor, texto FROM comentarios 
-    WHERE chamado_id = ? 
-    ORDER BY id ASC
-    """, (chamado_id,))
-    rows = cursor.fetchall()
+    try:
+        cursor.execute("""
+        SELECT data, autor, texto, imagens FROM comentarios 
+        WHERE chamado_id = ? 
+        ORDER BY id ASC
+        """, (chamado_id,))
+        rows = cursor.fetchall()
+        has_imagens = True
+    except Exception:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        cursor.execute("""
+        SELECT data, autor, texto FROM comentarios 
+        WHERE chamado_id = ? 
+        ORDER BY id ASC
+        """, (chamado_id,))
+        rows = cursor.fetchall()
+        has_imagens = False
     conn.close()
     
-    raw_comments = [{'data': r[0], 'autor': r[1], 'texto': r[2]} for r in rows]
+    raw_comments = []
+    for r in rows:
+        item = {'data': r[0], 'autor': r[1], 'texto': r[2]}
+        if has_imagens and len(r) > 3 and r[3]:
+            try:
+                parsed_imgs = json.loads(r[3]) if isinstance(r[3], str) else r[3]
+                if isinstance(parsed_imgs, list) and parsed_imgs:
+                    item['imagens'] = parsed_imgs
+            except Exception:
+                pass
+        raw_comments.append(item)
     from src.config import clean_otrs_comments
     return clean_otrs_comments(raw_comments)
 

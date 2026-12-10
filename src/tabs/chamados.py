@@ -5,6 +5,9 @@ from pathlib import Path
 root_dir = Path(__file__).parent.parent.parent
 
 import asyncio
+import base64
+import html
+import mimetypes
 import os
 import re
 from datetime import datetime
@@ -40,7 +43,7 @@ from src.components.pagination import (
 )
 from src.components.metric_cards import render_metric_cards
 
-from src.config import CITSMART_URL, OTRS_URL
+from src.config import CITSMART_URL, OTRS_URL, DATA_DIR
 from src.database.connection import DB_PATH
 
 TAG_COLORS = {
@@ -284,18 +287,127 @@ def show_ticket_details(row_or_id):
         else:
             st.write(current_andamento if current_andamento else "*(Nenhuma nota de andamento registrada)*")
 
-    desc_header = f"📝 #1 – {criado_br} (Descrição)" if criado_br != "N/A" else "📝 #1 – (Descrição)"
-    with st.expander(desc_header, expanded=True):
-        st.text(row.get('descricao', ''))
+    def _resolve_comment_image_path(img_ref: str):
+        """Valida e resolve o caminho local de imagem anexada ao comentário (anti Path Traversal)."""
+        if not img_ref or ".." in str(img_ref):
+            return None
+        anexos_root = (DATA_DIR / "anexos_chamados").resolve()
+        candidate = Path(str(img_ref))
+        if not candidate.is_absolute():
+            candidate = (root_dir / candidate).resolve()
+        else:
+            candidate = candidate.resolve()
+        try:
+            candidate.relative_to(anexos_root)
+        except ValueError:
+            return None
+        return candidate if candidate.is_file() else None
+
+    def _render_accordion_card(
+        badge: str,
+        author: str,
+        dt_str: str,
+        raw_text: str,
+        accent_color: str = "#3b82f6",
+        expanded: bool = False,
+        image_refs: list = None,
+    ):
+        """Renderiza um card-accordion nativo (<details>/<summary>) limpo, justificado e com suporte a imagens."""
+        txt = str(raw_text or "").replace("\r\n", "\n").replace("\r", "\n").strip()
+        if txt:
+            paragraphs = [p.strip() for p in re.split(r'\n\s*\n', txt) if p.strip()]
+            p_blocks = []
+            for idx_p, para in enumerate(paragraphs):
+                mb = "0" if idx_p == len(paragraphs) - 1 else "0.85em"
+                safe_para = html.escape(para).replace("\n", "<br>")
+                p_blocks.append(f"<p style='margin: 0 0 {mb} 0; text-align: justify;'>{safe_para}</p>")
+            body_html = "".join(p_blocks)
+        else:
+            body_html = "<p style='margin: 0; color: #94a3b8; font-style: italic;'>(Sem conteúdo textual)</p>"
+
+        imgs_html_parts = []
+        for img_ref in (image_refs or []):
+            img_path = _resolve_comment_image_path(img_ref)
+            if img_path is not None:
+                try:
+                    mime, _ = mimetypes.guess_type(str(img_path))
+                    mime = mime or "image/png"
+                    b64 = base64.b64encode(img_path.read_bytes()).decode("ascii")
+                    imgs_html_parts.append(
+                        f"<div style='margin-top: 12px;'>"
+                        f"<img src='data:{mime};base64,{b64}' "
+                        f"style='max-width: 100%; height: auto; border-radius: 6px; "
+                        f"border: 1px solid rgba(148, 163, 184, 0.2); display: block;' />"
+                        f"</div>"
+                    )
+                except Exception:
+                    pass
+        imgs_html = "".join(imgs_html_parts)
+
+        left_parts = [f"<span style='color: {accent_color}; font-weight: 600;'>{html.escape(badge)}</span>"]
+        if author:
+            left_parts.append(f"<strong style='color: #e2e8f0;'>{html.escape(author)}</strong>")
+        left_html = " <span style='color: #64748b;'>·</span> ".join(left_parts)
+        right_html = html.escape(dt_str) if dt_str else ""
+        open_attr = " open" if expanded else ""
+
+        st.markdown(
+            f"<details class='bancada-card-acc'{open_attr} style=\""
+            f"font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; "
+            f"margin-bottom: 10px; border-radius: 8px; "
+            f"background: rgba(255, 255, 255, 0.03); "
+            f"border: 1px solid rgba(148, 163, 184, 0.16); "
+            f"border-left: 3px solid {accent_color}; overflow: hidden;\">"
+            f"<summary style=\"list-style: none; cursor: pointer; padding: 12px 16px; "
+            f"display: flex; justify-content: space-between; align-items: center; gap: 12px; "
+            f"user-select: none; font-size: 0.88rem;\">"
+            f"<span style='display: flex; align-items: center; gap: 6px; flex-wrap: wrap;'>{left_html}</span>"
+            f"<span style='display: flex; align-items: center; gap: 10px; color: #94a3b8; white-space: nowrap;'>"
+            f"<span>{right_html}</span>"
+            f"<span class='bancada-acc-arrow' style='font-size: 0.78rem; transition: transform 0.2s ease;'>▾</span>"
+            f"</span>"
+            f"</summary>"
+            f"<div style=\"padding: 12px 18px 16px 18px; "
+            f"border-top: 1px solid rgba(148, 163, 184, 0.14); "
+            f"font-size: 0.96rem; line-height: 1.7; letter-spacing: 0.01em; word-break: break-word;\">"
+            f"{body_html}{imgs_html}"
+            f"</div>"
+            f"</details>",
+            unsafe_allow_html=True,
+        )
+
+    st.markdown(
+        "<style>"
+        "details.bancada-card-acc > summary::-webkit-details-marker { display: none; }"
+        "details.bancada-card-acc[open] .bancada-acc-arrow { transform: rotate(180deg); }"
+        "</style>",
+        unsafe_allow_html=True,
+    )
+
+    _render_accordion_card(
+        badge="📝 #1 (Descrição)",
+        author=str(row.get('usuario', '') or '').strip(),
+        dt_str=criado_br if criado_br != "N/A" else "",
+        raw_text=row.get('descricao', ''),
+        accent_color="#3b82f6",
+        expanded=True,
+    )
 
     if comments:
         st.markdown("### 💬 Histórico de Notas e Acompanhamentos")
         for i, c in enumerate(comments, start=2):
             c_data_br = format_br_datetime(c.get('data', ''), fallback="")
             c_data_txt = c_data_br if c_data_br else str(c.get('data', '')).strip()
-            header = f"🕒 #{i} – {c_data_txt} – por {c.get('autor', '')}"
-            with st.expander(header):
-                st.text(c.get('texto', ''))
+            c_autor = str(c.get('autor', '') or '').strip()
+            _render_accordion_card(
+                badge=f"🕒 #{i}",
+                author=c_autor,
+                dt_str=c_data_txt,
+                raw_text=c.get('texto', ''),
+                accent_color="#10b981",
+                expanded=False,
+                image_refs=c.get('imagens') or [],
+            )
         
     if st.button("Fechar", key="close_modal_btn", width="stretch"):
         _on_modal_dismiss()

@@ -424,7 +424,9 @@ class TestComponentsAndTabs(unittest.TestCase):
 
         self.assertTrue(any("✏️ Editar Título do Chamado" in lbl for lbl in expander_calls))
         self.assertTrue(any("📍 Editar Localização Manual" in lbl for lbl in expander_calls))
-        self.assertTrue(any("#1 – 19/11/2026 09:30:00 (Descrição)" in lbl for lbl in expander_calls))
+        self.assertIn("bancada-card-acc", joined_md)
+        self.assertIn("#1 (Descrição)", joined_md)
+        self.assertIn("19/11/2026 09:30:00", joined_md)
 
 if __name__ == "__main__":
     unittest.main()

@@ -17,10 +17,12 @@ import re
 import logging
 import json
 import html
+import hashlib
+from urllib.parse import urljoin
 from ldap3 import SUBTREE
 from config import (
     CITSMART_URL, CITSMART_NOVA_FILA, CITSMART_EMAIL, PASSWORD,
-    HEADLESS, EXPLICIT_WAIT, DEBUG_DIR_CITSMART, INPUT_DIR_BRUTOS,
+    HEADLESS, EXPLICIT_WAIT, DEBUG_DIR_CITSMART, INPUT_DIR_BRUTOS, DATA_DIR,
     setup_logging, save_df_to_excel_formatted,
     setup_ad_connection, fetch_ad_department, cleanup_old_files
 )
@@ -196,15 +198,219 @@ def expand_all_records_lowcode(target):
         logger.error(f"Aviso ao expandir registros: {e}")
         return 0
 
-def clean_html_comment(html_str):
+def clean_html_comment(html_str, preserve_blank_lines: bool = False):
     if not html_str:
         return ""
-    txt = re.sub(r'<[^>]*>', ' ', html_str)
+    # Preserva quebras de linha semânticas antes de remover as tags HTML
+    txt = re.sub(r'(?i)<\s*br\s*/?\s*>', '\n', html_str)
+    txt = re.sub(r'(?i)</\s*(?:p|div|li|tr)\s*>', '\n', txt)
+    txt = re.sub(r'<[^>]*>', ' ', txt)
     txt = html.unescape(txt)
+    if preserve_blank_lines:
+        lines = [line.strip() for line in txt.splitlines()]
+        joined = "\n".join(lines).strip()
+        return re.sub(r'\n{3,}', '\n\n', joined)
     lines = [line.strip() for line in txt.splitlines() if line.strip()]
     return "\n".join(lines)
 
-def process_page(frame, captured_tickets, ad_conn=None, cache=None):
+
+def _format_citsmart_note_datetime(data_str: str, hora_str: str) -> str:
+    """Converte dataRegistroStr ('YYYY-MM-DD') + horaregistro ('HH:MM') para 'DD/MM/YYYY HH:MM'."""
+    d = str(data_str or "").strip()
+    h = str(hora_str or "").strip()
+    if d and re.match(r'^\d{4}-\d{2}-\d{2}$', d):
+        y, m, day = d.split("-")
+        d = f"{day}/{m}/{y}"
+    if d and h:
+        return f"{d} {h}"
+    return d or h
+
+
+def fetch_citsmart_ticket_details(
+    browser_context,
+    cid: str,
+    assignment_id=None,
+    base_url: str = "",
+) -> tuple[str, list[dict]]:
+    """
+    Busca a descrição completa (com quebras de linha originais) e o histórico completo
+    de comentários de um chamado CitSmart usando a sessão autenticada do Playwright.
+    Retorna (descricao_formatada, lista_comentarios). Em caso de erro, retorna ("", []).
+    """
+    if not browser_context or not cid:
+        return "", []
+
+    base = (base_url or CITSMART_URL or "").rstrip("/")
+    if not base:
+        return "", []
+
+    headers = {
+        "Content-Type": "application/json;charset=UTF-8",
+        "Accept": "application/json, text/plain, */*",
+    }
+    real_url = "/citsmart/serviceRequestIncident/serviceRequestIncident.load"
+    detailed_desc = ""
+    detailed_comments: list[dict] = []
+
+    # 1. Descrição detalhada (preserva <br><br> e parágrafos originais)
+    try:
+        detail_url = f"{base}/citsmart/rest/citajax/ticket/serviceRequestIncident/checkExecutionPermissionAndRestoreRequest"
+        detail_payload = {
+            "object": {
+                "idSolicitacaoServico": str(cid),
+                "idItemTrabalho": str(assignment_id) if assignment_id is not None else "",
+                "view": False,
+                "advancedSearch": False,
+                "reclassificar": "N",
+                "commentMode": False,
+            },
+            "realUrl": real_url,
+        }
+        resp = browser_context.request.post(detail_url, data=json.dumps(detail_payload), headers=headers, timeout=15000)
+        if resp.ok:
+            data = resp.json()
+            if isinstance(data, dict) and data.get("descricao"):
+                detailed_desc = clean_html_comment(data.get("descricao", ""), preserve_blank_lines=True)
+    except Exception as det_err:
+        logger.debug(f"Aviso ao buscar descrição detalhada do chamado {cid}: {det_err}")
+
+    # 2. Histórico completo de comentários (findOccurrenceNotes)
+    try:
+        notes_url = f"{base}/citsmart/rest/citajax/ticket/serviceRequestIncident/findOccurrenceNotes"
+        cid_int = int(cid) if str(cid).isdigit() else cid
+        item_int = int(assignment_id) if assignment_id is not None and str(assignment_id).isdigit() else assignment_id
+        notes_payload = {
+            "object": {
+                "id": cid_int,
+                "idItemTrabalho": item_int,
+            },
+            "realUrl": real_url,
+        }
+        resp_notes = browser_context.request.post(notes_url, data=json.dumps(notes_payload), headers=headers, timeout=15000)
+        if resp_notes.ok:
+            notes = resp_notes.json()
+            if isinstance(notes, list):
+                # CitSmart retorna do mais recente para o mais antigo; invertemos para ordem cronológica
+                for note in reversed(notes):
+                    if not isinstance(note, dict):
+                        continue
+                    raw_html = note.get("ocorrencia") or ""
+                    if not raw_html or not str(raw_html).strip():
+                        continue
+                    texto_limpo = clean_html_comment(raw_html)
+                    img_urls = extract_comment_image_urls(raw_html, base)
+                    saved_imgs = download_comment_images(browser_context, cid, img_urls) if img_urls else []
+                    if not texto_limpo and not saved_imgs:
+                        continue
+                    dt_fmt = _format_citsmart_note_datetime(
+                        note.get("dataRegistroStr") or "",
+                        note.get("horaregistro") or "",
+                    )
+                    autor = (
+                        note.get("registradoPorNomeUsuario")
+                        or note.get("registradopor")
+                        or "Sistema"
+                    )
+                    item_comm = {
+                        "data": dt_fmt or datetime.now().strftime("%d/%m/%Y %H:%M"),
+                        "autor": str(autor).strip(),
+                        "texto": texto_limpo,
+                    }
+                    if saved_imgs:
+                        item_comm["imagens"] = saved_imgs
+                    detailed_comments.append(item_comm)
+    except Exception as notes_err:
+        logger.debug(f"Aviso ao buscar histórico de comentários do chamado {cid}: {notes_err}")
+
+    return detailed_desc, detailed_comments
+
+
+def extract_comment_image_urls(html_str: str, base_url: str = "") -> list[str]:
+    """Extrai URLs de tags <img> em comentários HTML do CitSmart."""
+    if not html_str:
+        return []
+    raw_srcs = re.findall(r'(?i)<img\b[^>]*\bsrc=["\']([^"\']+)["\']', html_str)
+    urls = []
+    base = (base_url or CITSMART_URL or "").strip()
+    for src in raw_srcs:
+        clean_src = html.unescape(src).strip()
+        if not clean_src or clean_src.lower().startswith("data:"):
+            continue
+        full_url = clean_src if clean_src.lower().startswith(("http://", "https://")) else urljoin(base.rstrip("/") + "/", clean_src)
+        if full_url not in urls:
+            urls.append(full_url)
+    return urls
+
+
+def download_comment_images(browser_context, cid: str, image_urls: list[str], output_root: Path = None) -> list[str]:
+    """
+    Baixa imagens embutidas em comentários do CitSmart usando a sessão autenticada do Playwright.
+    Retorna caminhos relativos à raiz do projeto (ex.: data/anexos_chamados/129071/img_xxxx.png).
+    """
+    if not browser_context or not image_urls:
+        return []
+
+    safe_cid = re.sub(r'[^a-zA-Z0-9_-]', '', str(cid or ""))
+    if not safe_cid:
+        return []
+
+    base_dir = Path(output_root) if output_root else (DATA_DIR / "anexos_chamados")
+    ticket_dir = base_dir / safe_cid
+    ticket_dir.mkdir(parents=True, exist_ok=True)
+
+    ext_map = {
+        "image/png": ".png",
+        "image/jpeg": ".jpg",
+        "image/jpg": ".jpg",
+        "image/gif": ".gif",
+        "image/webp": ".webp",
+        "image/bmp": ".bmp",
+    }
+    max_bytes = 10 * 1024 * 1024  # 10 MB por imagem
+    saved_paths = []
+
+    for url in image_urls:
+        try:
+            digest = hashlib.sha256(url.encode("utf-8")).hexdigest()[:12]
+            existing = list(ticket_dir.glob(f"img_{digest}.*"))
+            if existing:
+                try:
+                    rel = existing[0].resolve().relative_to(root_dir.resolve()).as_posix()
+                except ValueError:
+                    rel = str(existing[0].resolve())
+                saved_paths.append(rel)
+                continue
+
+            resp = browser_context.request.get(url, timeout=15000)
+            if not resp.ok:
+                logger.warning(f"⚠️ Falha HTTP {resp.status} ao baixar imagem do chamado {safe_cid}: {url}")
+                continue
+
+            ctype = (resp.headers.get("content-type") or "").split(";")[0].strip().lower()
+            if ctype and not ctype.startswith("image/"):
+                logger.warning(f"⚠️ Conteúdo ignorado (não é imagem: {ctype}) no chamado {safe_cid}")
+                continue
+
+            body = resp.body()
+            if not body or len(body) > max_bytes:
+                logger.warning(f"⚠️ Imagem vazia ou acima do limite (10 MB) no chamado {safe_cid}")
+                continue
+
+            ext = ext_map.get(ctype, ".png")
+            out_file = ticket_dir / f"img_{digest}{ext}"
+            out_file.write_bytes(body)
+            try:
+                rel = out_file.resolve().relative_to(root_dir.resolve()).as_posix()
+            except ValueError:
+                rel = str(out_file.resolve())
+            saved_paths.append(rel)
+        except Exception as img_err:
+            logger.warning(f"⚠️ Não foi possível baixar imagem do comentário do chamado {safe_cid}: {img_err}")
+
+    return saved_paths
+
+
+def process_page(frame, captured_tickets, ad_conn=None, cache=None, browser_context=None):
     # 1. Obtém os IDs realmente exibidos na tabela da tela para evitar chamados de outras filas/páginas
     dom_cids = set()
     try:
@@ -245,7 +451,8 @@ def process_page(frame, captured_tickets, ad_conn=None, cache=None):
 
                 # Filtro estrito de Grupo Atual (Fail-Closed: exige confirmação de Manutenção)
                 grupo_atual = str(
-                    ticket.get("grupo_atual")
+                    ticket.get("assignments_groupname")
+                    or ticket.get("grupo_atual")
                     or ticket.get("current_group")
                     or ticket.get("ticket_group")
                     or ticket.get("nome_grupo")
@@ -294,11 +501,32 @@ def process_page(frame, captured_tickets, ad_conn=None, cache=None):
                     except Exception:
                         pass
 
-                # Captura ocorrências/comentários do CitSmart
+                # Busca descrição completa (com quebras de linha) e todos os comentários via API de detalhe
+                detailed_desc = ""
+                if browser_context is not None:
+                    detailed_desc, detailed_comments = fetch_citsmart_ticket_details(
+                        browser_context,
+                        cid,
+                        assignment_id=ticket.get("assignments_id"),
+                        base_url=CITSMART_URL,
+                    )
+                    for det_comm in detailed_comments:
+                        existing_match = next(
+                            (e for e in comments_list if e.get("data") == det_comm["data"] and e.get("texto") == det_comm["texto"]),
+                            None,
+                        )
+                        if existing_match is None:
+                            comments_list.append(det_comm)
+                        elif det_comm.get("imagens") and not existing_match.get("imagens"):
+                            existing_match["imagens"] = det_comm["imagens"]
+
+                # Captura ocorrências/comentários do CitSmart (fallback/complemento do JSON da fila)
                 ticket_ocorrencia = ticket.get("ticket_ocorrencia")
                 if ticket_ocorrencia and ticket_ocorrencia.strip():
                     texto_limpo = clean_html_comment(ticket_ocorrencia)
-                    if texto_limpo:
+                    img_urls = extract_comment_image_urls(ticket_ocorrencia, CITSMART_URL)
+                    saved_imgs = download_comment_images(browser_context, cid, img_urls) if img_urls else []
+                    if texto_limpo or saved_imgs:
                         data_reg = ticket.get("ticket_ocorrencia_dataregistro_br") or ticket.get("ticket_ocorrencia_dataregistro")
                         autor = ticket.get("responsible_ocorrencia") or "Sistema"
                         new_comment = {
@@ -306,8 +534,16 @@ def process_page(frame, captured_tickets, ad_conn=None, cache=None):
                             "autor": str(autor).strip(),
                             "texto": texto_limpo
                         }
-                        if not any(e.get("data") == new_comment["data"] and e.get("texto") == new_comment["texto"] for e in comments_list):
+                        if saved_imgs:
+                            new_comment["imagens"] = saved_imgs
+                        existing_match = next(
+                            (e for e in comments_list if e.get("data") == new_comment["data"] and e.get("texto") == new_comment["texto"]),
+                            None,
+                        )
+                        if existing_match is None:
                             comments_list.append(new_comment)
+                        elif saved_imgs and not existing_match.get("imagens"):
+                            existing_match["imagens"] = saved_imgs
 
                 raw_comments = ticket.get("comentarios") or ticket.get("comments") or []
                 if isinstance(raw_comments, list):
@@ -328,7 +564,7 @@ def process_page(frame, captured_tickets, ad_conn=None, cache=None):
                 if cache and cid in cache:
                     cached_ip = cache[cid].get('IP_Origem') or ""
                     cached_unidade = cache[cid].get('Unidade') or ""
-                    cached_desc = cache[cid].get('Descrição') or ""
+                    cached_desc = detailed_desc or cache[cid].get('Descrição') or ""
                     cached_hostname = cache[cid].get('Hostname') or ""
                     cached_id_cliente = cache[cid].get('ID do Cliente') or ""
                     citsmart_base = (CITSMART_URL).rstrip('/')
@@ -367,7 +603,7 @@ def process_page(frame, captured_tickets, ad_conn=None, cache=None):
                         })
                         continue
 
-                desc_text = ticket.get("ticket_description_long", "") or ticket.get("ticket_description", "")
+                desc_text = detailed_desc or ticket.get("ticket_description_long", "") or ticket.get("ticket_description", "")
                 resolved_id, resolved_ip, resolved_host = _resolve_citsmart_user_and_device(
                     ad_conn, cid, solicitante_nome, id_cliente, desc_text, comments_list
                 )
@@ -656,7 +892,13 @@ def scrape_citsmart():
             while True:
                 logger.info(f"📄 --- Processando Página {pagina} do CitSmart ---")
                 
-                dados_pagina = process_page(target_context, captured_network_tickets, ad_conn=ad_conn, cache=cache)
+                dados_pagina = process_page(
+                    target_context,
+                    captured_network_tickets,
+                    ad_conn=ad_conn,
+                    cache=cache,
+                    browser_context=context,
+                )
                 if dados_pagina:
                     todos_os_dados.extend(dados_pagina)
                     logger.info(f"Coletados {len(dados_pagina)} registros nesta página.")

@@ -42,6 +42,7 @@ A suíte está dividida em 5 categorias funcionais descobertas automaticamente p
 - `test_auth.py`: Validação de tokens assinados, expiração, RBAC (`is_admin`, `can_edit`) e carregamento de `ADMIN_USERS_JSON`.
 - `test_bootstrap.py`: Inicialização automática e idempotente do schema, seeds e índices via `src/database/bootstrap.py`.
 - `test_central_telefonica_missing.py`: Detecção de ramais ausentes/lacunas na OXE, faixa personalizada, mesclagem ordenada e tabela **Ranges Oficiais por Unidade**.
+- `test_citsmart_scraper.py`: Validação do filtro de grupo atual (`assignments_groupname`) e extração/mesclagem de comentários (`ticket_ocorrencia`) no JSON do CitSmart.
 - `test_crypto.py`: Criptografia simétrica Fernet, decriptografia com fallback gracioso para chaves incompatíveis e mascaramento seguro (`mask_secret`).
 - `test_data_paths.py`: Centralização de diretórios em `data/`, `uploads/`, `models/` e `ensure_project_directories()`.
 - `test_database.py`: Operações CRUD em chamados, AD, entregas DMP (`entregas_dmp`), índices, sanitização de `NaN` e parsers de plantão.
