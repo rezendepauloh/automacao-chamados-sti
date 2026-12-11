@@ -1,3 +1,4 @@
+import json
 import logging
 from typing import Any
 import pandas as pd
@@ -277,8 +278,8 @@ def save_tickets_to_db(df: pd.DataFrame):
                     INSERT INTO comentarios (chamado_id, data, autor, texto, imagens)
                     VALUES (?, ?, ?, ?, ?)
                     """, (cid, comment.get('data', ''), comment.get('autor', ''), comment.get('texto', ''), imgs_json))
-            except Exception:
-                pass
+            except Exception as comm_err:
+                logger.error(f"Erro ao salvar comentários do chamado {cid}: {comm_err}")
             
     conn.commit()
     conn.close()

@@ -671,6 +671,28 @@ class TestDatabaseModule(unittest.TestCase):
         self.assertTrue(delete_entrega_dmp(rec_id))
         self.assertEqual(len(get_entregas_dmp_data()), 0)
 
+    def test_save_and_get_comments_with_images(self):
+        """Valida persistência e leitura de comentários com imagens anexadas."""
+        from src.database.tickets_db import save_comments_to_db, get_comments_by_ticket
+
+        setup_database()
+        save_comments_to_db(
+            "129071",
+            [
+                {
+                    "data": "10/12/2026 16:08",
+                    "autor": "Arthur Exemplo",
+                    "texto": "Contato com solicitante:",
+                    "imagens": ["data/anexos_chamados/129071/img_abc123.png"],
+                }
+            ],
+        )
+        loaded = get_comments_by_ticket("129071")
+        self.assertEqual(len(loaded), 1)
+        self.assertEqual(loaded[0]["autor"], "Arthur Exemplo")
+        self.assertEqual(loaded[0]["texto"], "Contato com solicitante:")
+        self.assertEqual(loaded[0]["imagens"], ["data/anexos_chamados/129071/img_abc123.png"])
+
 
 if __name__ == "__main__":
     unittest.main()
