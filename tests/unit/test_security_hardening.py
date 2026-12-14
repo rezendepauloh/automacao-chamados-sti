@@ -71,8 +71,13 @@ class TestSecurityHardening(unittest.TestCase):
             )
             tracked_files = [ROOT_DIR / f.strip() for f in res.stdout.splitlines() if f.strip()]
         except Exception:
-            # Fallback para caso git não esteja no path
-            tracked_files = list(ROOT_DIR.glob("**/*.py")) + list(ROOT_DIR.glob("**/*.ps1")) + list(ROOT_DIR.glob("**/*.yml"))
+            # Fallback para caso git não esteja no path (ignora ambientes virtuais e diretórios de terceiros)
+            excluded_dirs = {".venv", "venv", "env", "ENV", ".git", "node_modules", "__pycache__"}
+            tracked_files = [
+                p for pattern in ("**/*.py", "**/*.ps1", "**/*.yml")
+                for p in ROOT_DIR.glob(pattern)
+                if not any(part in excluded_dirs for part in p.relative_to(ROOT_DIR).parts)
+            ]
 
         forbidden_patterns = [
             re.compile(r"Abcd4268#", re.IGNORECASE),
@@ -244,9 +249,12 @@ class TestSecurityHardening(unittest.TestCase):
             self.assertIn(pat, content, f"Padrão '{pat}' ausente no .gitignore")
 
     def test_powershell_scripts_utf8_bom(self):
-        """Valida que todos os scripts PowerShell possuem UTF-8 BOM para execução segura."""
+        """Valida que todos os scripts PowerShell do projeto possuem UTF-8 BOM para execução segura."""
         UTF8_BOM = b"\xef\xbb\xbf"
+        excluded_dirs = {".venv", "venv", "env", "ENV", ".git", "node_modules"}
         for ps_path in ROOT_DIR.glob("**/*.ps1"):
+            if any(part in excluded_dirs for part in ps_path.relative_to(ROOT_DIR).parts):
+                continue
             raw = ps_path.read_bytes()
             self.assertTrue(
                 raw.startswith(UTF8_BOM),

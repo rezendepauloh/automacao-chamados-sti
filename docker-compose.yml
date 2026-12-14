@@ -49,6 +49,10 @@ services:
       - ./.env:/app/.env
       - ./.env.example:/app/.env.example
       - ./.gitignore:/app/.gitignore:ro
+      - ./VERSION:/app/VERSION:ro
+      - ./Dockerfile:/app/Dockerfile:ro
+      - ./pyproject.toml:/app/pyproject.toml:ro
+      - ./uv.lock:/app/uv.lock:ro
       - ./docker-compose.yml:/app/docker-compose.yml:ro
       - ./Docs:/app/Docs:ro
       - ./README.md:/app/README.md:ro

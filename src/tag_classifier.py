@@ -53,7 +53,7 @@ logger = setup_logging(DEBUG_DIR_TAG / "tag_classifier.log", __name__)
 try:
     nlp = spacy.load("pt_core_news_sm", disable=["parser", "ner"])
 except OSError:
-    logger.error("Modelo do spacy 'pt_core_news_sm' não encontrado. Instale com: python -m spacy download pt_core_news_sm")
+    logger.error("Modelo do spacy 'pt_core_news_sm' não encontrado. Sincronize o ambiente com: uv sync")
     sys.exit(1)
 
 def preclean_raw_text(text: str) -> str:

@@ -90,13 +90,27 @@ Para ambientes onde o desenvolvimento ocorre em uma máquina WSL e a produção 
    ```bash
    ./util/deploy/migrar_para_producao.sh
    ```
-3. **Deploy contínuo de atualizações de código** (preserva `.env`, `.secret.key`, banco e dados de produção; executa `--build` apenas quando `Dockerfile` ou `requirements.txt` mudam, usando `--no-build` + `restart` nos demais casos e como fallback seguro contra bloqueios TLS/proxy):
+3. **Deploy contínuo de atualizações de código** (preserva `.env`, `.secret.key`, banco e dados de produção; executa `--build` apenas quando `Dockerfile`, `pyproject.toml`, `uv.lock` ou `requirements.txt` mudam, usando `--no-build` + `restart` nos demais casos e como fallback seguro contra bloqueios TLS/proxy):
    ```bash
    ./00-iniciar.sh --deploy
    # ou
    ./00-iniciar.sh -dp
    ```
 4. **Encaminhamento de Portas & Firewall no Windows (WSL2):** Utilize o script automatizado [`util/rede_firewall/configurar_portproxy_firewall.ps1`](../../util/rede_firewall/configurar_portproxy_firewall.ps1) (consulte [`util/rede_firewall/README.md`](../../util/rede_firewall/README.md)) para configurar as regras `netsh interface portproxy` e Windows Defender Firewall para as portas `2222`, `8501` e `8510`.
+
+---
+
+## ⚡ 5.1 Gestão de Dependências com `uv` (Build Rápido & Lockfile)
+
+O [`Dockerfile`](../../Dockerfile) utiliza os binários estáticos do **`uv`** (escrito em Rust) para resolver e instalar as dependências travadas de [`pyproject.toml`](../../pyproject.toml) + [`uv.lock`](../../uv.lock) em `/opt/venv` com cache BuildKit (`--mount=type=cache,target=/root/.cache/uv`), mantendo `PATH="/opt/venv/bin:$PATH"` transparente para todos os comandos `python`, `streamlit`, `uvicorn` e `playwright`.
+
+- **Compatibilidade com Inspeção SSL Corporativa (MPMS):** O container grava `/etc/uv/uv.toml` e configura `UV_SYSTEM_CERTS=true` + `UV_INSECURE_HOST` para os domínios PyPI e GitHub Releases (incluindo o modelo spaCy `pt_core_news_sm`).
+- **Atualizando Dependências:**
+  ```bash
+  uv add <pacote>
+  # Mantém o requirements.txt legado sincronizado (ex.: builds externos):
+  uv export --frozen --no-dev --no-hashes --no-emit-project -o requirements.txt
+  ```
 
 ---
 

@@ -254,6 +254,8 @@ run_tests() {
         docker exec bancada_streamlit_app python tests/run_all.py
     elif docker image inspect automated-otrs-and-citsmart-web:latest >/dev/null 2>&1; then
         docker run --rm -e DB_TYPE=sqlite -v "$(pwd):/app" -w /app automated-otrs-and-citsmart-web:latest python tests/run_all.py
+    elif command -v uv >/dev/null 2>&1 && [ -f pyproject.toml ]; then
+        uv run --frozen python tests/run_all.py
     elif command -v python3 >/dev/null 2>&1; then
         python3 tests/run_all.py
     elif command -v python >/dev/null 2>&1; then
@@ -352,6 +354,7 @@ deploy_producao() {
         -e "ssh $SSH_OPTS" \
         --exclude '.git' \
         --exclude '.venv' \
+        --exclude '.uv-cache' \
         --exclude '__pycache__' \
         --exclude '.pytest_cache' \
         --exclude '*.pyc' \
@@ -371,7 +374,7 @@ deploy_producao() {
 
     local RSYNC_EXIT=${PIPESTATUS[0]}
     local NEED_BUILD=false
-    if grep -Eq '^(Dockerfile|requirements\.txt)$' "$RSYNC_LOG"; then
+    if grep -Eq '^(Dockerfile|pyproject\.toml|uv\.lock|requirements\.txt)$' "$RSYNC_LOG"; then
         NEED_BUILD=true
     fi
     rm -f "$RSYNC_LOG"
@@ -384,9 +387,9 @@ deploy_producao() {
     echo -e "${C_GREEN}✅ Código sincronizado (dados e segredos de produção preservados)!${C_RESET}"
     echo ""
 
-    # 4. Atualizar containers web e api no destino (só executa --build se Dockerfile ou requirements.txt mudaram)
+    # 4. Atualizar containers web e api no destino (só executa --build se Dockerfile ou manifestos de dependências mudaram)
     if [ "$NEED_BUILD" = true ]; then
-        echo -e "${C_YELLOW}[4/4] Dockerfile/requirements.txt alterados — reconstruindo e reiniciando web e api...${C_RESET}"
+        echo -e "${C_YELLOW}[4/4] Dockerfile/pyproject.toml/uv.lock alterados — reconstruindo e reiniciando web e api...${C_RESET}"
         ssh -t $SSH_OPTS "${USER}@${HOST}" "cd ${DEST_DIR} && ((docker compose up -d --build web api || sudo docker compose up -d --build web api) || (echo '⚠️ Build falhou (ex.: proxy/TLS). Reiniciando com imagem atual...' && (docker compose up -d --no-build web api || sudo docker compose up -d --no-build web api) && (docker compose restart web api || sudo docker compose restart web api))) && (docker compose ps || sudo docker compose ps)"
     else
         echo -e "${C_YELLOW}[4/4] Reiniciando containers web e api na produção (sem --build desnecessário)...${C_RESET}"

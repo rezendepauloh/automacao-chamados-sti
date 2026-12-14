@@ -188,12 +188,15 @@ automacao-chamados-sti/
 ├── 00-iniciar.cmd                    # Lançador rápido Windows para Docker
 ├── 00-iniciar.sh                     # Lançador principal Linux / WSL (Docker Compose + Menu)
 ├── AGENTS.md                         # Diretrizes universais de engenharia e ciclo de desenvolvimento
-├── Dockerfile                        # Imagem Python 3.11-slim com Playwright Chromium e spaCy
-├── docker-compose.yml                # Orquestração: Streamlit (8501), PostgreSQL (5432) e Evolution API (8080)
+├── Dockerfile                        # Imagem Python 3.11-slim com uv (Rust), Playwright Chromium e spaCy
+├── docker-compose.yml                # Orquestração: Streamlit (8501), API (8510), PostgreSQL (5432) e Evolution API (8080)
 ├── dashboard.py                      # Ponto de entrada do dashboard web Streamlit
 ├── init.py                           # Entrypoint do contêiner (inicia Cron Daemon e Streamlit)
 ├── orquestrador.py                   # Pipeline ETL de chamados (Scrapers -> NLP -> IA -> BD)
-├── requirements.txt                  # Dependências Python de produção (sem Selenium)
+├── .python-version                   # Versão Python travada (3.11) para o uv
+├── pyproject.toml                    # Manifesto PEP 621 de dependências diretas e configuração [tool.uv]
+├── uv.lock                           # Lockfile determinístico gerado pelo uv
+├── requirements.txt                  # Exportação travada via `uv export` (compatibilidade legada)
 ├── sistema-bancada.desktop           # Atalho para o menu de aplicativos desktop do Linux
 │
 ├── Docs/                             # 📚 Central Unificada de Documentação Técnica
@@ -367,17 +370,32 @@ docker compose restart web
 docker compose down
 ```
 
+### ⚡ Gestão de Dependências e Execução Local com `uv` (Rust):
+
+O projeto gerencia dependências de forma determinística com **`uv`** (`pyproject.toml` + `uv.lock` + `.python-version`), usado nativamente no `Dockerfile` (instalando em `/opt/venv` com cache BuildKit e suporte a TLS corporativo) e disponível para execução/testes fora do Docker:
+
+```bash
+# Sincronizar ambiente local Python 3.11 idêntico ao container
+uv sync --frozen
+
+# Adicionar ou atualizar dependências e manter requirements.txt legado sincronizado
+uv add <pacote>
+uv export --frozen --no-dev --no-hashes --no-emit-project -o requirements.txt
+```
+
 ---
 
 ## 🧪 6. Suíte de Testes Automatizados
 
 O repositório conta com uma política de integridade contínua (incluindo barreira automática **"Docs as Code"** em `tests/integration/test_docs_as_code.py`): **qualquer modificação exige 100% de sucesso na suíte de testes (0 falhas, 0 erros)**.
 
-Para rodar todos os testes dentro do contêiner Docker (ou localmente em CI/sandbox com mocks portáteis):
+Para rodar todos os testes dentro do contêiner Docker (ou localmente via `uv` / modo portátil em CI/sandbox):
 
 ```bash
 docker exec bancada_streamlit_app python tests/run_all.py
-# Ou fora do Docker (CI / sandbox):
+# Ou fora do Docker com ambiente completo via uv:
+uv run --frozen python tests/run_all.py
+# Ou modo portátil apenas com stdlib + mocks:
 python3 tests/run_all.py
 ```
 

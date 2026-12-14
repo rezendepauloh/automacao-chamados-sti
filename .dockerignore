@@ -1,8 +1,9 @@
-# Ambientes Virtuais
+# Ambientes Virtuais e Cache uv
 venv/
 .venv/
 env/
 ENV/
+.uv-cache/
 
 # Python Cache e Bytecode
 __pycache__/

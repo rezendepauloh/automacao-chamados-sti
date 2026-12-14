@@ -21,7 +21,7 @@ O **Sistema Bancada STI** é uma plataforma integrada de engenharia de software 
 - **Princípios Arquiteturais:**
   1. **Velocidade e Eficiência:** Processamento em lote (batch), conexões HTTP diretas sem sobrecarga de navegadores desnecessários e paralelismo em CPU.
   2. **Resiliência e Tolerância a Falhas:** Fallbacks transparentes de banco de dados (PostgreSQL com contingência SQLite) e criptografia com suporte a troca de ambiente.
-  3. **Isolamento e Reprodutibilidade:** Execução 100% conteinerizada via Docker Compose em 4 serviços isolados (sem dependência de ambientes virtuais `venv` na máquina host).
+  3. **Isolamento e Reprodutibilidade:** Execução 100% conteinerizada via Docker Compose em 4 serviços isolados com gestão determinística de dependências via **`uv`** (`pyproject.toml` + `uv.lock`, sem exigência de `venv` manual na máquina host).
 
 ---
 

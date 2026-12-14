@@ -1,5 +1,5 @@
 # ==============================================================================
-# Dockerfile - Sistema Bancada (Ambiente WSL / Linux Padrão)
+# Dockerfile - Sistema Bancada (Ambiente WSL / Linux Padrão com uv)
 # ==============================================================================
 
 FROM python:3.11-slim
@@ -7,13 +7,23 @@ FROM python:3.11-slim
 ARG APP_VERSION=dev
 LABEL org.opencontainers.image.version="${APP_VERSION}"
 
-# Variáveis de ambiente para comportamento limpo do Python e bypass de inspeção SSL corporativa
+# Instala o gerenciador de pacotes ultrarrápido uv (binários oficiais estáticos em Rust)
+COPY --from=ghcr.io/astral-sh/uv:0.13.9 /uv /uvx /bin/
+
+# Variáveis de ambiente para comportamento limpo do Python, uv e bypass de inspeção SSL corporativa
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     DEBIAN_FRONTEND=noninteractive \
     TZ=America/Campo_Grande \
-    PIP_DEFAULT_TIMEOUT=120 \
-    PIP_TRUSTED_HOST="pypi.org pypi.python.org files.pythonhosted.org github.com github-releases.githubusercontent.com objects.githubusercontent.com release-assets.githubusercontent.com raw.githubusercontent.com github-production-release-asset-2e65be.s3.amazonaws.com github-cloud.s3.amazonaws.com" \
+    UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    UV_PYTHON_DOWNLOADS=never \
+    UV_HTTP_TIMEOUT=120 \
+    UV_SYSTEM_CERTS=true \
+    UV_INSECURE_HOST="pypi.org pypi.python.org files.pythonhosted.org github.com github-releases.githubusercontent.com objects.githubusercontent.com release-assets.githubusercontent.com raw.githubusercontent.com github-production-release-asset-2e65be.s3.amazonaws.com github-cloud.s3.amazonaws.com" \
+    UV_PROJECT_ENVIRONMENT=/opt/venv \
+    VIRTUAL_ENV=/opt/venv \
+    PATH="/opt/venv/bin:$PATH" \
     NODE_TLS_REJECT_UNAUTHORIZED=0
 
 # Diretório base de trabalho da aplicação
@@ -38,41 +48,18 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && ln -sf /opt/microsoft/powershell/7/pwsh /usr/bin/pwsh \
     && rm -rf /tmp/ps.deb /tmp/ps_extracted /var/lib/apt/lists/*
 
-# Configura arquivo global do pip para confiar nos domínios corporativos e CDNs
-RUN mkdir -p /etc /root/.pip \
-    && printf "[global]\ntrusted-host =\n    pypi.org\n    pypi.python.org\n    files.pythonhosted.org\n    github.com\n    github-releases.githubusercontent.com\n    objects.githubusercontent.com\n    release-assets.githubusercontent.com\n    raw.githubusercontent.com\n    github-production-release-asset-2e65be.s3.amazonaws.com\n    github-cloud.s3.amazonaws.com\n" > /etc/pip.conf \
-    && cp /etc/pip.conf /root/.pip/pip.conf
+# Configura arquivo global do uv para confiar nos certificados do sistema e domínios corporativos/CDNs
+RUN mkdir -p /etc/uv \
+    && printf 'system-certs = true\nallow-insecure-host = [\n    "pypi.org",\n    "pypi.python.org",\n    "files.pythonhosted.org",\n    "github.com",\n    "github-releases.githubusercontent.com",\n    "objects.githubusercontent.com",\n    "release-assets.githubusercontent.com",\n    "raw.githubusercontent.com",\n    "github-production-release-asset-2e65be.s3.amazonaws.com",\n    "github-cloud.s3.amazonaws.com",\n]\n' > /etc/uv/uv.toml
 
-# Copia arquivo de dependências
-COPY requirements.txt .
+# Copia manifestos de dependências travadas (aproveitamento máximo do cache de camadas Docker)
+COPY pyproject.toml uv.lock ./
 
-# Atualiza pip e instala dependências Python com bypass de SSL corporativo
-RUN pip install --no-cache-dir \
-    --trusted-host pypi.org \
-    --trusted-host pypi.python.org \
-    --trusted-host files.pythonhosted.org \
-    --trusted-host github.com \
-    --trusted-host github-releases.githubusercontent.com \
-    --trusted-host objects.githubusercontent.com \
-    --trusted-host release-assets.githubusercontent.com \
-    --trusted-host raw.githubusercontent.com \
-    --trusted-host github-production-release-asset-2e65be.s3.amazonaws.com \
-    --trusted-host github-cloud.s3.amazonaws.com \
-    --upgrade pip \
-    && pip install --no-cache-dir \
-    --trusted-host pypi.org \
-    --trusted-host pypi.python.org \
-    --trusted-host files.pythonhosted.org \
-    --trusted-host github.com \
-    --trusted-host github-releases.githubusercontent.com \
-    --trusted-host objects.githubusercontent.com \
-    --trusted-host release-assets.githubusercontent.com \
-    --trusted-host raw.githubusercontent.com \
-    --trusted-host github-production-release-asset-2e65be.s3.amazonaws.com \
-    --trusted-host github-cloud.s3.amazonaws.com \
-    -r requirements.txt
+# Instala dependências Python travadas em /opt/venv via uv com cache BuildKit
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --frozen --no-dev --no-install-project
 
-# Instala dependências do sistema e navegador Chromium para o Playwright (faq_scraper)
+# Instala dependências do sistema e navegador Chromium para o Playwright (faq_scraper / citsmart / oxe)
 RUN playwright install-deps chromium \
     && playwright install chromium
 

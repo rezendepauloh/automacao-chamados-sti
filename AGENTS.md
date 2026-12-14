@@ -74,12 +74,15 @@ automacao-chamados-sti/
 ├── 00-iniciar.cmd              # Inicializador rápido para ambiente Windows
 ├── 00-iniciar.sh               # Inicializador CLI Linux / WSL (Docker Compose, testes e --deploy)
 ├── AGENTS.md                   # Diretrizes universais e Definition of Done (este arquivo)
-├── Dockerfile                  # Container Python 3.11-slim com Playwright, spaCy e deps
+├── Dockerfile                  # Container Python 3.11-slim com uv (Rust), /opt/venv, Playwright e spaCy
 ├── docker-compose.yml          # Orquestração: web (8501), api (8510), db (5432) e evolution-api (8080)
 ├── dashboard.py                # Ponto de entrada do dashboard web Streamlit
 ├── init.py                     # Inicializador Python com banner, QR code, bootstrap BD e Cron Daemon
 ├── orquestrador.py             # Pipeline ETL de chamados (Scraper OTRS/CitSmart -> IA -> BD)
-├── requirements.txt            # Dependências Python gerenciadas
+├── .python-version             # Versão Python padrão do projeto (3.11) lida pelo uv
+├── pyproject.toml              # Manifesto principal de dependências diretas e configuração [tool.uv]
+├── uv.lock                     # Lockfile determinístico com hashes SHA-256 gerado pelo uv
+├── requirements.txt            # Exportação travada via `uv export` (compatibilidade legada)
 │
 ├── Docs/                       # 📚 Central Unificada de Documentação Técnica (governada por Docs as Code)
 │   ├── README.md               # Índice mestre navegável com hyperlinks
@@ -257,4 +260,7 @@ A suíte de testes integra automaticamente a barreira `TestDocsAsCodeGovernance`
 | **Visualizar Logs da API REST** | `docker compose logs -f api` |
 | **Deploy Contínuo (WSL Dev → WSL Prod)** | `./00-iniciar.sh --deploy` (ou `-dp`) |
 | **Migração Inicial Completa (WSL → WSL)** | `./util/deploy/migrar_para_producao.sh` |
+| **Sincronizar Ambiente Local (`uv`)** | `uv sync --frozen` |
+| **Rodar Suíte de Testes Local (`uv`)** | `uv run --frozen python tests/run_all.py` |
+| **Atualizar Lockfile e Exportação Legada** | `uv lock && uv export --frozen --no-dev --no-hashes --no-emit-project -o requirements.txt` |
 

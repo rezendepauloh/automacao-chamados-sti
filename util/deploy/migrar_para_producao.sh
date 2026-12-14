@@ -81,6 +81,7 @@ rsync -avz --progress \
     -e "ssh $SSH_OPTS" \
     --exclude '.git' \
     --exclude '.venv' \
+    --exclude '.uv-cache' \
     --exclude '__pycache__' \
     --exclude '.pytest_cache' \
     --exclude '*.pyc' \

@@ -125,7 +125,7 @@ def scrape_all_faqs():
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
-        logging.error("Biblioteca 'playwright' não encontrada. Execute 'pip install playwright' e 'playwright install chromium'.")
+        logging.error("Biblioteca 'playwright' não encontrada. Execute 'uv sync' e 'uv run playwright install chromium'.")
         return
 
     print_header("SCRAPER FAQ - BASE DE CONHECIMENTO", color=CYAN)

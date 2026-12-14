@@ -141,7 +141,7 @@ def renew_cookies_with_playwright(initial_url: str) -> Optional[List[Dict]]:
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
-        logger.error("Playwright não instalado. Execute: pip install playwright && playwright install chromium")
+        logger.error("Playwright não instalado. Execute: uv sync && uv run playwright install chromium")
         return None
 
     email, password = _get_credentials()

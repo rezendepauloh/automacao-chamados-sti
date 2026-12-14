@@ -26,8 +26,12 @@ Para garantir estabilidade contínua e evitar regressões nas operações críti
 docker exec bancada_streamlit_app python tests/run_all.py
 ```
 
-### Em CI / Sandbox / Host Local (Modo Portátil):
+### Em CI / Sandbox / Host Local (via `uv` ou Modo Portátil):
 ```bash
+# Ambiente completo e determinístico via uv (recomendado fora do Docker):
+uv run --frozen python tests/run_all.py
+
+# Modo portátil usando apenas a stdlib + mocks universais:
 python3 tests/run_all.py
 ```
 
@@ -74,7 +78,8 @@ A suíte está dividida em 5 categorias funcionais descobertas automaticamente p
 ### 5. `tests/integration/` (Integração, Ambiente e Barreira Docs as Code)
 - `test_integration.py`: Geração de calendário `.ics` RFC 5545, chaves críticas do `.env.example` e hardening do `docker-compose.yml`.
 - `test_docs_as_code.py`: **Barreira automática "Docs as Code"** — valida ausência de arquivos órfãos em `Docs/`, títulos `# H1`, integridade de links Markdown relativos, listagem de módulos/daemons/utilitários/testes, cobertura de variáveis no `.env.example`, flags CLI no `README.md` e símbolos em `<!-- doc-ref: caminho::simbolo -->` via AST (Python) e regex (outras linguagens).
-- `test_versioning.py`: Validação de versionamento SemVer (`VERSION`), sincronia de manifestos, labels OCI no `Dockerfile`/`docker-compose.yml` e exigência de atualização de `VERSION` para alterações funcionais no working tree.
+- `test_uv_packaging.py`: Validação dos manifestos `uv` (`pyproject.toml`, `.python-version`, `uv.lock`), sincronia via `uv lock --check`, configuração TLS corporativa no `Dockerfile` (`/etc/uv/uv.toml`, `UV_INSECURE_HOST`, `/opt/venv`) e integração no `00-iniciar.sh`.
+- `test_versioning.py`: Validação de versionamento SemVer (`VERSION`), sincronia de manifestos (`pyproject.toml`), labels OCI no `Dockerfile`/`docker-compose.yml` e exigência de atualização de `VERSION` para alterações funcionais no working tree.
 
 ---
 
