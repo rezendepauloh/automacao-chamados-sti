@@ -51,10 +51,11 @@ flowchart TD
 ### 4️⃣ Atualizar as Documentações e Versionamento (Sincronização & SemVer)
 - Refletir imediatamente nos arquivos de documentação (`AGENTS.md`, `README.md`, `Docs/`, docstrings de módulos e `.env.example`) quaisquer adições de variáveis de ambiente, novas tabelas, parâmetros de algoritmos, flags CLI ou rotas.
 - Manter o resumo de contexto, árvores de diretórios e referências `<!-- doc-ref: caminho/arquivo::simbolo -->` sincronizados.
-- **Incrementar `VERSION` seguindo SemVer (`X.Y.Z`):**
+- **Incrementar `VERSION` seguindo SemVer (`X.Y.Z`):** (mantendo `pyproject.toml` sincronizado)
   - **Patch (`0.0.X`):** correções de bug, ajustes de texto, documentação ou refatorações internas sem novos recursos.
   - **Minor (`0.X.0`):** nova funcionalidade compatível.
   - **Major (`X.0.0`):** mudança incompatível (*breaking change*) ou alteração estrutural grande.
+- **Tags e GitHub Releases (após autorização de commit/push):** Sempre que houver alteração em `VERSION` e o usuário solicitar `git commit` e `git push`, criar também a tag anotada `v<X.Y.Z>` apontando para o commit, enviá-la ao remoto (`git push origin v<X.Y.Z>`) e publicar a respectiva GitHub Release via `gh release create v<X.Y.Z>` (quando `gh` estiver autenticado).
 
 ### ✅ Definition of Done (DoD)
 Antes de encerrar qualquer tarefa, o agente **DEVE** cumprir todos os critérios abaixo:
@@ -62,8 +63,8 @@ Antes de encerrar qualquer tarefa, o agente **DEVE** cumprir todos os critérios
 - **Suíte de Testes Verde:** Executar a suíte completa (`docker exec bancada_streamlit_app python tests/run_all.py` ou `python3 tests/run_all.py` em CI/sandbox) com **0 falhas e 0 erros** (incluindo a barreira automática *Docs as Code* em `tests/integration/test_docs_as_code.py`).
 - **Sincronia de Guias (`doc-ref`):** Se o `git diff` alterou comportamento visível, assinaturas ou flags, executar `rg 'doc-ref:' Docs/` e atualizar os guias impactados.
 - **Auditoria de Workspace:** Conferir `git status -sb` e `git diff --stat` antes de responder ao usuário.
-- **Versionamento SemVer (`VERSION`):** Sempre incrementar o arquivo `VERSION` seguindo SemVer (**Patch `0.0.X`** para bugfixes/docs/refatorações internas; **Minor `0.X.0`** para nova funcionalidade compatível; **Major `X.0.0`** para *breaking change* ou alteração estrutural grande).
-- **Política de Git Estrita:** **Nunca executar `git commit` nem `git push` automaticamente** — sempre aguardar solicitação explícita do usuário.
+- **Versionamento SemVer (`VERSION`):** Sempre incrementar o arquivo `VERSION` (e sincronizar `pyproject.toml`) seguindo SemVer (**Patch `0.0.X`** para bugfixes/docs/refatorações internas; **Minor `0.X.0`** para nova funcionalidade compatível; **Major `X.0.0`** para *breaking change* ou alteração estrutural grande).
+- **Política de Git & Releases Estrita:** **Nunca executar `git commit`, `git push`, `git tag` nem `gh release create` automaticamente** — sempre aguardar solicitação explícita do usuário. Quando o usuário autorizar o commit/push de uma entrega que alterou `VERSION`, criar e enviar a tag anotada `v<X.Y.Z>` e publicar a GitHub Release correspondente.
 
 ---
 
