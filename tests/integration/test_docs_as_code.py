@@ -15,6 +15,7 @@ Falha imediatamente caso haja divergência entre código-fonte e documentação:
 
 import ast
 import re
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -26,10 +27,14 @@ if str(ROOT_DIR) not in sys.path:
 
 DOCS_DIR = ROOT_DIR / "Docs"
 README_PATH = ROOT_DIR / "README.md"
+README_PT_PATH = ROOT_DIR / "README.pt-BR.md"
 DOCS_README_PATH = DOCS_DIR / "README.md"
+DOCS_README_PT_PATH = DOCS_DIR / "README.pt-BR.md"
 AGENTS_PATH = ROOT_DIR / "AGENTS.md"
 ENV_EXAMPLE_PATH = ROOT_DIR / ".env.example"
 TESTS_GUIDE_PATH = DOCS_DIR / "testes" / "suite_de_testes_automatizados.md"
+TESTS_GUIDE_PT_PATH = DOCS_DIR / "testes" / "suite_de_testes_automatizados.pt-BR.md"
+I18N_SCRIPT_PATH = ROOT_DIR / "scripts" / "check-docs-i18n.sh"
 
 # Pastas e arquivos gerados em runtime / gitignored (ignorados na checagem de links relativos)
 RUNTIME_OR_IGNORED_PREFIXES = (
@@ -222,40 +227,99 @@ class TestDocsAsCodeGovernance(unittest.TestCase):
         if not DOCS_DIR.exists() or not README_PATH.exists():
             raise unittest.SkipTest("Diretório Docs/ ou README.md indisponível neste ambiente de execução")
         cls.docs_md_files: List[Path] = sorted(DOCS_DIR.rglob("*.md"))
-        cls.all_governed_md_files: List[Path] = [README_PATH, AGENTS_PATH] + cls.docs_md_files
+        cls.docs_en_files: List[Path] = [p for p in cls.docs_md_files if not p.name.endswith(".pt-BR.md")]
+        cls.docs_pt_files: List[Path] = [p for p in cls.docs_md_files if p.name.endswith(".pt-BR.md")]
+        cls.util_md_files: List[Path] = sorted((ROOT_DIR / "util").rglob("*.md")) if (ROOT_DIR / "util").exists() else []
+        cls.all_governed_md_files: List[Path] = (
+            [p for p in (README_PATH, README_PT_PATH, AGENTS_PATH) if p.exists()]
+            + cls.docs_md_files
+            + cls.util_md_files
+        )
         cls.readme_text = README_PATH.read_text(encoding="utf-8")
+        cls.readme_pt_text = README_PT_PATH.read_text(encoding="utf-8") if README_PT_PATH.exists() else ""
         cls.docs_readme_text = DOCS_README_PATH.read_text(encoding="utf-8")
+        cls.docs_readme_pt_text = DOCS_README_PT_PATH.read_text(encoding="utf-8") if DOCS_README_PT_PATH.exists() else ""
         cls.agents_text = AGENTS_PATH.read_text(encoding="utf-8")
         cls.tests_guide_text = TESTS_GUIDE_PATH.read_text(encoding="utf-8")
+        cls.tests_guide_pt_text = TESTS_GUIDE_PT_PATH.read_text(encoding="utf-8") if TESTS_GUIDE_PT_PATH.exists() else ""
         cls.all_docs_corpus = "\n".join(
             p.read_text(encoding="utf-8") for p in cls.all_governed_md_files
         )
 
+    def test_bilingual_docs_i18n_script_and_pairing(self):
+        """Valida pareamento bilíngue (EN + PT-BR), seletores de idioma e executa scripts/check-docs-i18n.sh."""
+        self.assertTrue(I18N_SCRIPT_PATH.exists(), "Script scripts/check-docs-i18n.sh não encontrado")
+        self.assertTrue(README_PT_PATH.exists(), "README.pt-BR.md não encontrado na raiz")
+        self.assertTrue(DOCS_README_PT_PATH.exists(), "Docs/README.pt-BR.md não encontrado")
+
+        # Verifica pareamento bidirecional em Docs/
+        en_stems = {p.relative_to(DOCS_DIR).as_posix()[:-3] for p in self.docs_en_files}
+        pt_stems = {p.relative_to(DOCS_DIR).as_posix()[:-9] for p in self.docs_pt_files}
+        missing_pt = sorted(f"Docs/{s}.pt-BR.md" for s in (en_stems - pt_stems))
+        missing_en = sorted(f"Docs/{s}.md" for s in (pt_stems - en_stems))
+        self.assertEqual(missing_pt, [], f"Arquivos em Docs/ sem tradução PT-BR: {missing_pt}")
+        self.assertEqual(missing_en, [], f"Arquivos .pt-BR.md em Docs/ sem versão padrão em inglês: {missing_en}")
+
+        # Executa o validador shell scripts/check-docs-i18n.sh
+        proc = subprocess.run(
+            ["bash", str(I18N_SCRIPT_PATH)],
+            cwd=str(ROOT_DIR),
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(
+            proc.returncode,
+            0,
+            f"scripts/check-docs-i18n.sh falhou (rc={proc.returncode}):\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}",
+        )
+
     def test_no_orphan_markdown_files_in_docs(self):
-        """Falha se qualquer arquivo .md em Docs/ não estiver indexado em Docs/README.md E em README.md."""
+        """Falha se qualquer arquivo .md (EN) ou .pt-BR.md (PT-BR) em Docs/ não estiver indexado no respectivo índice."""
         orphans_docs_readme = []
         orphans_root_readme = []
-        for md in self.docs_md_files:
+        for md in self.docs_en_files:
             if md == DOCS_README_PATH:
                 continue
             rel_from_docs = md.relative_to(DOCS_DIR).as_posix()
             rel_from_root = md.relative_to(ROOT_DIR).as_posix()
 
-            # Verifica presença como link Markdown explícito
             if f"({rel_from_docs})" not in self.docs_readme_text:
                 orphans_docs_readme.append(rel_from_root)
             if f"({rel_from_root})" not in self.readme_text:
                 orphans_root_readme.append(rel_from_root)
 
+        orphans_docs_readme_pt = []
+        orphans_root_readme_pt = []
+        for md in self.docs_pt_files:
+            if md == DOCS_README_PT_PATH:
+                continue
+            rel_from_docs = md.relative_to(DOCS_DIR).as_posix()
+            rel_from_root = md.relative_to(ROOT_DIR).as_posix()
+
+            if f"({rel_from_docs})" not in self.docs_readme_pt_text:
+                orphans_docs_readme_pt.append(rel_from_root)
+            if f"({rel_from_root})" not in self.readme_pt_text:
+                orphans_root_readme_pt.append(rel_from_root)
+
         self.assertEqual(
             orphans_docs_readme,
             [],
-            f"Arquivos em Docs/ sem link em Docs/README.md: {orphans_docs_readme}",
+            f"Arquivos EN em Docs/ sem link em Docs/README.md: {orphans_docs_readme}",
         )
         self.assertEqual(
             orphans_root_readme,
             [],
-            f"Arquivos em Docs/ sem link em README.md: {orphans_root_readme}",
+            f"Arquivos EN em Docs/ sem link em README.md: {orphans_root_readme}",
+        )
+        self.assertEqual(
+            orphans_docs_readme_pt,
+            [],
+            f"Arquivos PT-BR em Docs/ sem link em Docs/README.pt-BR.md: {orphans_docs_readme_pt}",
+        )
+        self.assertEqual(
+            orphans_root_readme_pt,
+            [],
+            f"Arquivos PT-BR em Docs/ sem link em README.pt-BR.md: {orphans_root_readme_pt}",
         )
 
     def test_all_docs_have_valid_h1_heading(self):
@@ -473,12 +537,14 @@ class TestDocsAsCodeGovernance(unittest.TestCase):
         for src_name, flags in sorted(cli_flags.items()):
             for flag in sorted(flags):
                 if flag not in self.readme_text:
-                    missing.append(f"{src_name}: {flag}")
+                    missing.append(f"README.md ({src_name}): {flag}")
+                if self.readme_pt_text and flag not in self.readme_pt_text:
+                    missing.append(f"README.pt-BR.md ({src_name}): {flag}")
 
         self.assertEqual(
             missing,
             [],
-            "Flags CLI não documentadas no README.md:\n  - " + "\n  - ".join(missing),
+            "Flags CLI não documentadas no README.md / README.pt-BR.md:\n  - " + "\n  - ".join(missing),
         )
 
 

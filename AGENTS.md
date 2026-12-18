@@ -48,8 +48,9 @@ flowchart TD
   ```
 - **Critério de Aceite:** 100% de sucesso na suíte de testes (0 falhas, 0 erros).
 
-### 4️⃣ Atualizar as Documentações e Versionamento (Sincronização & SemVer)
-- Refletir imediatamente nos arquivos de documentação (`AGENTS.md`, `README.md`, `Docs/`, docstrings de módulos e `.env.example`) quaisquer adições de variáveis de ambiente, novas tabelas, parâmetros de algoritmos, flags CLI ou rotas.
+### 4️⃣ Atualizar as Documentações e Versionamento (Sincronização Bilíngue & SemVer)
+- **Documentação Bilíngue Obrigatória (EN padrão + PT-BR `.pt-BR.md`):** Toda nova documentação ou alteração em arquivos `.md` (`README.md`, `Docs/**/*.md` e `util/**/README.md`) **DEVE** ser mantida rigorosamente sincronizada nos dois idiomas — **inglês** como arquivo padrão (`*.md`) e **português** com o sufixo `.pt-BR.md` (`*.pt-BR.md`) — preservando o seletor de idioma no topo de cada par, tradução integral (sem resumos ou omissões), tabelas, fórmulas TeX, diagramas Mermaid, blocos de código e links relativos.
+- Refletir imediatamente nos arquivos de documentação (`AGENTS.md`, `README.md`/`README.pt-BR.md`, `Docs/`, docstrings de módulos e `.env.example`) quaisquer adições de variáveis de ambiente, novas tabelas, parâmetros de algoritmos, flags CLI ou rotas.
 - Manter o resumo de contexto, árvores de diretórios e referências `<!-- doc-ref: caminho/arquivo::simbolo -->` sincronizados.
 - **Incrementar `VERSION` seguindo SemVer (`X.Y.Z`):** (mantendo `pyproject.toml` sincronizado)
   - **Patch (`0.0.X`):** correções de bug, ajustes de texto, documentação ou refatorações internas sem novos recursos.
@@ -60,7 +61,7 @@ flowchart TD
 ### ✅ Definition of Done (DoD)
 Antes de encerrar qualquer tarefa, o agente **DEVE** cumprir todos os critérios abaixo:
 - **Permissões de Scripts:** Garantir permissão executável (`chmod +x`) em novos scripts shell/CLI, quando aplicável.
-- **Suíte de Testes Verde:** Executar a suíte completa (`docker exec bancada_streamlit_app python tests/run_all.py` ou `python3 tests/run_all.py` em CI/sandbox) com **0 falhas e 0 erros** (incluindo a barreira automática *Docs as Code* em `tests/integration/test_docs_as_code.py`).
+- **Suíte de Testes Verde & Validação Bilíngue (`i18n`):** Executar `./scripts/check-docs-i18n.sh` e a suíte completa (`docker exec bancada_streamlit_app python tests/run_all.py` ou `python3 tests/run_all.py` em CI/sandbox) com **0 falhas e 0 erros** (incluindo a barreira automática *Docs as Code* + *i18n* em `tests/integration/test_docs_as_code.py`).
 - **Sincronia de Guias (`doc-ref`):** Se o `git diff` alterou comportamento visível, assinaturas ou flags, executar `rg 'doc-ref:' Docs/` e atualizar os guias impactados.
 - **Auditoria de Workspace:** Conferir `git status -sb` e `git diff --stat` antes de responder ao usuário.
 - **Versionamento SemVer (`VERSION`):** Sempre incrementar o arquivo `VERSION` (e sincronizar `pyproject.toml`) seguindo SemVer (**Patch `0.0.X`** para bugfixes/docs/refatorações internas; **Minor `0.X.0`** para nova funcionalidade compatível; **Major `X.0.0`** para *breaking change* ou alteração estrutural grande).
@@ -191,12 +192,13 @@ automacao-chamados-sti/
   docker exec bancada_streamlit_app python <caminho_do_script>
   ```
 
-### 📚 Barreira Automática de Documentação ("Docs as Code") (`tests/integration/test_docs_as_code.py`)
-A suíte de testes integra automaticamente a barreira `TestDocsAsCodeGovernance`, que **falha imediatamente** se detectar qualquer desvio entre código e documentação:
-- **Zero arquivos órfãos em `Docs/`:** Todo `.md` criado em `Docs/` deve estar linkado em `Docs/README.md` **e** em `README.md`.
-- **Cobertura de inventário:** Todos os arquivos `tests/**/test_*.py` devem constar em `Docs/testes/suite_de_testes_automatizados.md`, e novos módulos de `src/` ou utilitários em `util/` devem constar na documentação principal (`README.md`, `AGENTS.md` ou guias em `Docs/`).
-- **Links relativos válidos:** Nenhum link Markdown relativo quebrado em `README.md`, `AGENTS.md` ou `Docs/**/*.md` (blocos de código e caminhos gitignored/runtime são ignorados).
-- **Título `# H1` obrigatório:** Todo `.md` dentro de `Docs/` deve possuir um título `# H1` válido.
+### 📚 Barreira Automática de Documentação ("Docs as Code" & Bilíngue `i18n`) (`tests/integration/test_docs_as_code.py` + `scripts/check-docs-i18n.sh`)
+A suíte de testes integra automaticamente a barreira `TestDocsAsCodeGovernance` e o validador `./scripts/check-docs-i18n.sh`, que **falham imediatamente** se detectarem qualquer desvio entre código e documentação ou dessincronização entre idiomas:
+- **Sincronização Bilíngue Estrita (EN + PT-BR):** `README.md` ↔ `README.pt-BR.md`, todos os arquivos em `Docs/**/*.md` ↔ `Docs/**/*.pt-BR.md` e `util/**/README.md` ↔ `util/**/README.pt-BR.md` devem existir em pares completos, com seletor de idioma no topo de cada arquivo.
+- **Zero arquivos órfãos em `Docs/`:** Todo `.md` (EN) em `Docs/` deve estar linkado em `Docs/README.md` **e** em `README.md`; todo `.pt-BR.md` (PT-BR) em `Docs/` deve estar linkado em `Docs/README.pt-BR.md` **e** em `README.pt-BR.md`.
+- **Cobertura de inventário:** Todos os arquivos `tests/**/test_*.py` devem constar em `Docs/testes/suite_de_testes_automatizados.md` (e `.pt-BR.md`), e novos módulos de `src/` ou utilitários em `util/` devem constar na documentação principal (`README.md`, `AGENTS.md` ou guias em `Docs/`).
+- **Links relativos e imagens válidos nos dois idiomas:** Nenhum link Markdown relativo ou referência a imagem quebrada em `README.md`, `README.pt-BR.md`, `AGENTS.md`, `Docs/**/*.md`, `Docs/**/*.pt-BR.md` ou `util/**/README*.md` (blocos de código e caminhos gitignored/runtime são ignorados).
+- **Título `# H1` obrigatório:** Todo `.md` e `.pt-BR.md` dentro de `Docs/` deve possuir um título `# H1` válido.
 - **Sincronia de `.env.example`:** Toda variável de ambiente de configuração lida no código deve estar documentada no `.env.example` (com placeholder vazio ou genérico — jamais segredos reais).
 - **Rastreabilidade por `<!-- doc-ref: caminho/arquivo::simbolo -->`:** Toda referência em Markdown é validada contra o código via **AST** (em Python) e **regex** (em Bash/PowerShell/Rust/JS e outras linguagens). Ao alterar código coberto, consulte `rg 'doc-ref:' Docs/` para atualizar os guias vinculados.
 - **Flags CLI sincronizadas:** Toda flag `--flag` de `00-iniciar.sh`, `src/tag_classifier.py` ou `orquestrador.py`/`init.py` deve estar documentada no `README.md`.
@@ -247,6 +249,7 @@ A suíte de testes integra automaticamente a barreira `TestDocsAsCodeGovernance`
 | Objetivo | Comando |
 | :--- | :--- |
 | **Rodar Toda a Suíte de Testes** | `docker exec bancada_streamlit_app python tests/run_all.py` |
+| **Validar Documentação Bilíngue (i18n)** | `./scripts/check-docs-i18n.sh` |
 | **Rodar Barreira Docs as Code** | `docker exec bancada_streamlit_app python -m unittest tests/integration/test_docs_as_code.py` |
 | **Rastrear Guias por `doc-ref`** | `rg 'doc-ref:' Docs/` |
 | **Rodar Testes de Segurança & Hardening** | `docker exec bancada_streamlit_app python -m unittest tests/unit/test_security_hardening.py` |

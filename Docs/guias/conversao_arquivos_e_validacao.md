@@ -1,47 +1,48 @@
-# Guia de Utilitários, Conversão de Arquivos e Validações
+🌐 **Language / Idioma:** **English** | [Português (PT-BR)](conversao_arquivos_e_validacao.pt-BR.md)
 
-> **Scripts em:** `util/arquivos/` e `util/diagnosticos/`
+# Utilities, File Conversion, and Validation Guide
+
+> **Scripts in:** `util/arquivos/` and `util/diagnosticos/`
 
 ---
 
-## 🎯 1. Conversão de PDFs para Imagens PNG (`converter_pdf.py`)
+## 🎯 1. Converting PDFs to PNG Images (`converter_pdf.py`)
 
-No Sistema Bancada STI, alguns anexos, fluxogramas e documentos de portarias/fiscalizações chegam em formato `.pdf`. Para que sejam pré-visualizados dinamicamente na interface sem plugins adicionais, o utilitário converte a primeira página de cada PDF localizado na pasta `uploads/` em uma imagem `.png`.
+In Sistema Bancada STI, some attachments, flowcharts, and ordinance/inspection documents arrive in `.pdf` format. To preview them dynamically in the interface without additional plugins, this utility converts the first page of each PDF located in the `uploads/` folder into a `.png` image.
 
-O utilitário utiliza a biblioteca `PyMuPDF` (`fitz`), aplicando uma matriz de escala de 2.0x para preservar a legibilidade e nitidez do texto.
+The utility uses the `PyMuPDF` (`fitz`) library, applying a 2.0x scale matrix to preserve text legibility and sharpness.
 
-### Como Executar:
-Certifique-se de que os PDFs estejam salvos no diretório `uploads/` e execute dentro do contêiner Docker:
+### How to Run:
+Ensure the PDFs are saved in the `uploads/` directory and execute inside the Docker container:
 ```bash
 docker exec bancada_streamlit_app python util/arquivos/converter_pdf.py
 ```
 
 ---
 
-## 📅 2. Validação de Eventos do FullCalendar (`test_json_events.py`)
+## 📅 2. FullCalendar Event Validation (`test_json_events.py`)
 
-A aba de Calendário Geral agrega em uma única linha do tempo interativa:
-- Chamados de TI (com data de criação ISO, autor, localidade e histórico de notas);
-- Escalas de plantão matutino e semanal;
-- Férias, garantias e viagens técnicas.
+The General Calendar tab aggregates into a single interactive timeline:
+- IT Tickets (with ISO creation date, author, location, and note history);
+- Morning and weekly on-call schedules;
+- Vacations, warranties, and technical trips.
 
-O script `util/diagnosticos/test_json_events.py` simula a carga de chamados do banco de dados e valida se todos os atributos esperados pelo frontend JavaScript do FullCalendar (como `id`, `title`, `start`, `backgroundColor`, `extendedProps`) estão devidamente formatados e sem erros de serialização JSON.
+The `util/diagnosticos/test_json_events.py` script simulates loading tickets from the database and validates that all attributes expected by the FullCalendar JavaScript frontend (such as `id`, `title`, `start`, `backgroundColor`, `extendedProps`) are properly formatted with no JSON serialization errors.
 
-### Como Executar:
+### How to Run:
 ```bash
 docker exec bancada_streamlit_app python util/diagnosticos/test_json_events.py
 ```
 
 ---
 
-## ⚡ 3. Benchmarks de Scrapers e Downloaders (`util/`)
+## ⚡ 3. Scraper and Downloader Benchmarks (`util/`)
 
-- [`util/comparar_scrapers.py`](../../util/comparar_scrapers.py): Benchmark comparativo de desempenho entre a coleta OTRS HTTP rápida (`otrs_scraper_fast.py`) e a implementação legada.
-- [`util/comparar_sharepoint_downloaders.py`](../../util/comparar_sharepoint_downloaders.py): Benchmark comparativo do downloader híbrido do SharePoint (`sharepoint_downloader.py`) com reaproveitamento de cookies vs. Playwright.
+- [`util/comparar_scrapers.py`](../../util/comparar_scrapers.py): Comparative performance benchmark between the fast HTTP OTRS collector (`otrs_scraper_fast.py`) and the legacy implementation.
+- [`util/comparar_sharepoint_downloaders.py`](../../util/comparar_sharepoint_downloaders.py): Comparative benchmark of the hybrid SharePoint downloader (`sharepoint_downloader.py`) with cookie reuse vs. Playwright.
 
 <!-- doc-ref: util/arquivos/converter_pdf.py -->
 <!-- doc-ref: util/diagnosticos/test_json_events.py -->
 <!-- doc-ref: util/diagnosticos/inspect_db_dates.py -->
 <!-- doc-ref: util/comparar_scrapers.py -->
 <!-- doc-ref: util/comparar_sharepoint_downloaders.py -->
-

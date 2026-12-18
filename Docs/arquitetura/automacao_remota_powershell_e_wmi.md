@@ -1,8 +1,10 @@
-# Automação Remota, PowerShell e Integração SCCM/WMI
+🌐 **Language / Idioma:** **English** | [Português (PT-BR)](automacao_remota_powershell_e_wmi.pt-BR.md)
 
-> **Diretório:** [`src/scripts_powershell/`](../../src/scripts_powershell/) | [`src/protocol_handler/`](../../src/protocol_handler/)  
-> **Interface Streamlit:** [`src/tabs/scripts_automacao.py`](../../src/tabs/scripts_automacao.py) | [`src/tabs/sccm.py`](../../src/tabs/sccm.py)  
-> **Testes de Integridade:** [`tests/scripts/test_scripts.py`](../../tests/scripts/test_scripts.py)
+# Remote Automation, PowerShell, and SCCM/WMI Integration
+
+> **Directory:** [`src/scripts_powershell/`](../../src/scripts_powershell/) | [`src/protocol_handler/`](../../src/protocol_handler/)  
+> **Streamlit Interface:** [`src/tabs/scripts_automacao.py`](../../src/tabs/scripts_automacao.py) | [`src/tabs/sccm.py`](../../src/tabs/sccm.py)  
+> **Integrity Tests:** [`tests/scripts/test_scripts.py`](../../tests/scripts/test_scripts.py)
 
 <!-- doc-ref: src/services/sccm_service.py::execute_sccm_cim_query -->
 <!-- doc-ref: src/services/sccm_service.py::sync_all_sccm -->
@@ -11,49 +13,48 @@
 
 ---
 
-## 🎯 1. Visão Geral
+## 🎯 1. Overview
 
-O Sistema Bancada STI possui um ecossistema integrado para diagnósticos avançados, auditoria e manutenção de computadores corporativos do MPMS diretamente a partir do navegador web, combinando o protocolo personalizado do Windows `bancada://` com scripts PowerShell remotos.
-
----
-
-## 🪟 2. Protocolo Personalizado (`bancada://`)
-
-Para que o analista clique em um botão na interface do Streamlit e a estação abra uma janela nativa do PowerShell executando a tarefa selecionada:
-
-1. O instalador [`src/protocol_handler/instalar_disparador_windows.cmd`](../../src/protocol_handler/instalar_disparador_windows.cmd) e o registro [`src/protocol_handler/instalar_protocolo_bancada.reg`](../../src/protocol_handler/instalar_protocolo_bancada.reg) registram a chave de registro do protocolo `bancada://` apontando para [`src/protocol_handler/bancada-launcher.ps1`](../../src/protocol_handler/bancada-launcher.ps1).
-2. O launcher faz o parsing do URI (ex: `bancada://cmrc/HOSTNAME`, `bancada://rdp/HOSTNAME`, `bancada://explorer/HOSTNAME`, `bancada://ping/HOSTNAME`) e dispara a ferramenta nativa com validação estrita de argumentos.
+The Bancada STI System features an integrated ecosystem for advanced diagnostics, auditing, and maintenance of corporate MPMS computers directly from the web browser, combining the custom Windows `bancada://` protocol with remote PowerShell scripts.
 
 ---
 
-## 📜 3. Scripts PowerShell Disponíveis
+## 🪟 2. Custom Protocol (`bancada://`)
 
-| Script | Função Principal |
+So that the analyst can click a button in the Streamlit interface and have the workstation open a native PowerShell window executing the selected task:
+
+1. The installer [`src/protocol_handler/instalar_disparador_windows.cmd`](../../src/protocol_handler/instalar_disparador_windows.cmd) and registry file [`src/protocol_handler/instalar_protocolo_bancada.reg`](../../src/protocol_handler/instalar_protocolo_bancada.reg) register the `bancada://` protocol registry key pointing to [`src/protocol_handler/bancada-launcher.ps1`](../../src/protocol_handler/bancada-launcher.ps1).
+2. The launcher parses the URI (e.g., `bancada://cmrc/HOSTNAME`, `bancada://rdp/HOSTNAME`, `bancada://explorer/HOSTNAME`, `bancada://ping/HOSTNAME`) and launches the native tool with strict argument validation.
+
+---
+
+## 📜 3. Available PowerShell Scripts
+
+| Script | Main Function |
 | :--- | :--- |
-| **[`analisador/Analisador.ps1`](../../src/scripts_powershell/analisador/Analisador.ps1)** | Coleta diagnóstico completo da estação de trabalho remota (hardware, SMART de discos, uso de CPU/RAM, portas abertas, processos travados) |
-| **[`analisador/GeradorHtml.ps1`](../../src/scripts_powershell/analisador/GeradorHtml.ps1)** | Converte os logs e relatórios de auditoria coletados em um painel HTML interativo |
-| **[`analisador/Mapeamentos.ps1`](../../src/scripts_powershell/analisador/Mapeamentos.ps1)** | Mapeia unidades de rede, impressoras e perfis instalados durante a auditoria |
-| **[`manutencao/Manutencao.ps1`](../../src/scripts_powershell/manutencao/Manutencao.ps1)** | Limpeza remota de diretórios temporários (`%temp%`, `C:\Windows\Temp`), Prefetch, Lixeira e otimização de disco |
-| **[`perfis/RemoverUsuarios.ps1`](../../src/scripts_powershell/perfis/RemoverUsuarios.ps1)** | Expurgo de perfis de usuários locais antigos ou órfãos em `C:\Users` para liberação de espaço em disco |
-| **[`remover_ad_sccm/remover_computador_ad_sccm.ps1`](../../src/scripts_powershell/remover_ad_sccm/remover_computador_ad_sccm.ps1)** | Descomissionamento controlado de estações no Active Directory e SCCM/MECM |
-| **[`sccm_sync.ps1`](../../src/scripts_powershell/sccm_sync.ps1)** | Consulta o banco de inventário do SCCM/MECM via WMI/CIM e sincroniza workstations ativas |
+| **[`analisador/Analisador.ps1`](../../src/scripts_powershell/analisador/Analisador.ps1)** | Collects full diagnostics of the remote workstation (hardware, disk SMART, CPU/RAM usage, open ports, hung processes) |
+| **[`analisador/GeradorHtml.ps1`](../../src/scripts_powershell/analisador/GeradorHtml.ps1)** | Converts collected audit logs and reports into an interactive HTML dashboard |
+| **[`analisador/Mapeamentos.ps1`](../../src/scripts_powershell/analisador/Mapeamentos.ps1)** | Maps network drives, printers, and installed profiles during the audit |
+| **[`manutencao/Manutencao.ps1`](../../src/scripts_powershell/manutencao/Manutencao.ps1)** | Remote cleanup of temporary directories (`%temp%`, `C:\Windows\Temp`), Prefetch, Recycle Bin, and disk optimization |
+| **[`perfis/RemoverUsuarios.ps1`](../../src/scripts_powershell/perfis/RemoverUsuarios.ps1)** | Purges old or orphaned local user profiles in `C:\Users` to free up disk space |
+| **[`remover_ad_sccm/remover_computador_ad_sccm.ps1`](../../src/scripts_powershell/remover_ad_sccm/remover_computador_ad_sccm.ps1)** | Controlled decommissioning of workstations in Active Directory and SCCM/MECM |
+| **[`sccm_sync.ps1`](../../src/scripts_powershell/sccm_sync.ps1)** | Queries the SCCM/MECM inventory database via WMI/CIM and synchronizes active workstations |
 
 ---
 
-## ⚠️ 4. Requisito Obrigatório: Encoding UTF-8 com BOM (`utf-8-sig`)
+## ⚠️ 4. Mandatory Requirement: UTF-8 with BOM Encoding (`utf-8-sig`)
 
-O Windows PowerShell legado (versão 5.1 integrada ao Windows 10 e 11) interpreta arquivos `.ps1` salvos em UTF-8 puro (sem BOM) como código ANSI/Windows-1252. Isso causa quebra sistemática de acentos, mensagens de console corrompidas e erros sintáticos em caracteres especiais como `ã`, `é`, `ç`.
+Legacy Windows PowerShell (version 5.1 built into Windows 10 and 11) interprets `.ps1` files saved in plain UTF-8 (without BOM) as ANSI/Windows-1252 code. This causes systematic accent breakage, corrupted console messages, and syntax errors on special characters such as `ã`, `é`, `ç`.
 
 > [!IMPORTANT]
-> **Regra Obrigatória:** Todo arquivo `.ps1` criado ou editado no repositório **DEVE ser salvo com UTF-8 com BOM** (`utf-8-sig`).
-> A suíte de testes automatizados (`tests/scripts/test_scripts.py::test_powershell_scripts_have_utf8_bom`) valida estritamente a presença dos 3 bytes `\xef\xbb\xbf` no início de cada arquivo `.ps1`.
+> **Mandatory Rule:** Every `.ps1` file created or edited in the repository **MUST be saved with UTF-8 with BOM** (`utf-8-sig`).
+> The automated test suite (`tests/scripts/test_scripts.py::test_powershell_scripts_have_utf8_bom`) strictly validates the presence of the 3 bytes `\xef\xbb\xbf` at the beginning of each `.ps1` file.
 
 ---
 
-## 📡 5. Integração com SCCM / WMI
+## 📡 5. SCCM / WMI Integration
 
-Para localização física hiperprecisa de chamados abertos:
-- O sistema consulta o servidor SCCM (System Center Configuration Manager) via WMI/CIM (`src/services/sccm_service.py`).
-- Cruza o nome da máquina ou login do usuário com a tabela de inventário (`sccm_cache_devices`, `sccm_cache_users`).
-- Obtém o endereço IPv4 ativo e calcula a máscara CIDR para identificar a promotoria/sala física exata.
-
+For hyper-accurate physical location of open tickets:
+- The system queries the SCCM (System Center Configuration Manager) server via WMI/CIM (`src/services/sccm_service.py`).
+- Cross-references the machine name or user login with the inventory table (`sccm_cache_devices`, `sccm_cache_users`).
+- Retrieves the active IPv4 address and calculates the CIDR mask to identify the exact prosecutor's office/physical room.

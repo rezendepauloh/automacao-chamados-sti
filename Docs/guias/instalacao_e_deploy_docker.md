@@ -1,7 +1,9 @@
-# Guia de Instalação e Deploy via Docker Compose
+🌐 **Language / Idioma:** **English** | [Português (PT-BR)](instalacao_e_deploy_docker.pt-BR.md)
 
-> **Ambiente:** Linux / WSL2 (Ubuntu 22.04+) / Windows 10/11  
-> **Orquestrador:** [`docker-compose.yml`](../../docker-compose.yml) | [`00-iniciar.sh`](../../00-iniciar.sh) | [`util/deploy/migrar_para_producao.sh`](../../util/deploy/migrar_para_producao.sh)
+# Docker Compose Installation and Deployment Guide
+
+> **Environment:** Linux / WSL2 (Ubuntu 22.04+) / Windows 10/11  
+> **Orchestrator:** [`docker-compose.yml`](../../docker-compose.yml) | [`00-iniciar.sh`](../../00-iniciar.sh) | [`util/deploy/migrar_para_producao.sh`](../../util/deploy/migrar_para_producao.sh)
 
 <!-- doc-ref: 00-iniciar.sh::start_system -->
 <!-- doc-ref: 00-iniciar.sh::deploy_producao -->
@@ -11,122 +13,121 @@
 
 ---
 
-## 🎯 1. Pré-Requisitos
+## 🎯 1. Prerequisites
 
-- **Docker Desktop** (no Windows) ou **Docker Engine + Docker Compose v2** (no Linux nativo/WSL).
-- Portas `8501` (Streamlit), `8510` (API REST, loopback por padrão), `5432` (PostgreSQL, loopback) e `8080` (Evolution API, loopback).
+- **Docker Desktop** (on Windows) or **Docker Engine + Docker Compose v2** (on native Linux/WSL).
+- Ports `8501` (Streamlit), `8510` (REST API, loopback by default), `5432` (PostgreSQL, loopback), and `8080` (Evolution API, loopback).
 
 ---
 
-## 🚀 2. Inicialização Rápida
+## 🚀 2. Quick Start
 
-### No Linux ou WSL (Ubuntu):
-O projeto conta com um inicializador automatizado que, mesmo em um computador recém-clonado:
-1. Cria o `.env` automaticamente a partir do `.env.example`, caso ainda não exista.
-2. Cria toda a estrutura de diretórios locais (`data/`, `models/`, `debug_logs/`, `uploads/`, `src/js/`).
-3. Sobe os 4 contêineres (`db` PostgreSQL, `evolution-api`, `api` REST e `web` Streamlit).
-4. Inicializa automaticamente todas as tabelas, configurações iniciais, rotinas de cron e índices no PostgreSQL (`init.py` -> `initialize_database()`) e exibe um QR Code no terminal para acesso via rede:
+### On Linux or WSL (Ubuntu):
+The project includes an automated launcher that, even on a freshly cloned machine:
+1. Automatically creates `.env` from `.env.example` if it does not yet exist.
+2. Creates the entire local directory structure (`data/`, `models/`, `debug_logs/`, `uploads/`, `src/js/`).
+3. Starts the 4 containers (`db` PostgreSQL, `evolution-api`, `api` REST, and `web` Streamlit).
+4. Automatically initializes all tables, initial settings, cron routines, and indexes in PostgreSQL (`init.py` -> `initialize_database()`) and displays a QR Code in the terminal for network access:
 
 ```bash
 chmod +x 00-iniciar.sh
 ./00-iniciar.sh
 ```
 
-### No Windows:
-Basta clicar duas vezes em (também cria `.env` e pastas automaticamente):
+### On Windows:
+Simply double-click (also creates `.env` and folders automatically):
 ```cmd
 00-iniciar.cmd
 ```
 
 ---
 
-## 🐳 3. Comandos Docker do Dia-a-Dia
+## 🐳 3. Day-to-Day Docker Commands
 
-Todos os comandos devem ser executados a partir da raiz do repositório:
+All commands must be run from the repository root:
 
-### Subir os contêineres em segundo plano:
+### Start containers in the background:
 ```bash
 docker compose up -d
 ```
 
-### Acompanhar logs da aplicação Streamlit (`web`) ou da API REST (`api`) em tempo real:
+### Follow real-time logs for the Streamlit app (`web`) or REST API (`api`):
 ```bash
 docker compose logs -f web
 docker compose logs -f api
 ```
 
-### Acompanhar logs do banco de dados (`db`):
+### Follow database (`db`) logs:
 ```bash
 docker compose logs -f db
 ```
 
-### Parar os contêineres:
+### Stop containers:
 ```bash
 docker compose down
 ```
 
-### Reiniciar a aplicação após alterações de dependências:
+### Restart the application after dependency changes:
 ```bash
 docker compose restart web api
 ```
 
 ---
 
-## 🌐 4. Acessando a Aplicação
+## 🌐 4. Accessing the Application
 
-Abra o navegador em:
-- **Painel Principal:** [http://localhost:8501](http://localhost:8501)
-- **Acesso na Rede Local:** `http://<IP-DO-SEU-COMPUTADOR>:8501`
-- **API REST OpenAPI / Swagger:** [http://127.0.0.1:8510/docs](http://127.0.0.1:8510/docs)
+Open your browser at:
+- **Main Dashboard:** [http://localhost:8501](http://localhost:8501)
+- **Local Network Access:** `http://<YOUR-COMPUTER-IP>:8501`
+- **REST API OpenAPI / Swagger:** [http://127.0.0.1:8510/docs](http://127.0.0.1:8510/docs)
 
 ---
 
-## 🚀 5. Migração Inicial e Deploy Contínuo (WSL → WSL Produção)
+## 🚀 5. Initial Migration and Continuous Deployment (WSL → WSL Production)
 
-Para ambientes onde o desenvolvimento ocorre em uma máquina WSL e a produção temporária em outra máquina WSL dedicada:
+For environments where development runs on one WSL machine and temporary production runs on another dedicated WSL machine:
 
-1. Configure no `.env` de desenvolvimento as variáveis `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_PORT` (ex.: `2222`), `DEPLOY_DEST_DIR` e `DEPLOY_SSH_KEY`.
-2. **Migração inicial completa** (código, `.env`, `.secret.key`, `python_keyring`, `data/`, `models/`, `uploads/` e volumes `postgres_data`, `evolution_instances`, `evolution_store`):
+1. Configure `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_PORT` (e.g., `2222`), `DEPLOY_DEST_DIR`, and `DEPLOY_SSH_KEY` in the development `.env`.
+2. **Full initial migration** (code, `.env`, `.secret.key`, `python_keyring`, `data/`, `models/`, `uploads/`, and volumes `postgres_data`, `evolution_instances`, `evolution_store`):
    ```bash
    ./util/deploy/migrar_para_producao.sh
    ```
-3. **Deploy contínuo de atualizações de código** (preserva `.env`, `.secret.key`, banco e dados de produção; executa `--build` apenas quando `Dockerfile`, `pyproject.toml` ou `uv.lock` mudam, usando `--no-build` + `restart` nos demais casos e como fallback seguro contra bloqueios TLS/proxy):
+3. **Continuous deployment of code updates** (preserves `.env`, `.secret.key`, database, and production data; runs `--build` only when `Dockerfile`, `pyproject.toml`, or `uv.lock` change, using `--no-build` + `restart` in all other cases and as a safe fallback against TLS/proxy blocks):
    ```bash
    ./00-iniciar.sh --deploy
-   # ou
+   # or
    ./00-iniciar.sh -dp
    ```
-4. **Encaminhamento de Portas & Firewall no Windows (WSL2):** Utilize o script automatizado [`util/rede_firewall/configurar_portproxy_firewall.ps1`](../../util/rede_firewall/configurar_portproxy_firewall.ps1) (consulte [`util/rede_firewall/README.md`](../../util/rede_firewall/README.md)) para configurar as regras `netsh interface portproxy` e Windows Defender Firewall para as portas `2222`, `8501` e `8510`.
+4. **Port Forwarding & Firewall on Windows (WSL2):** Use the automated script [`util/rede_firewall/configurar_portproxy_firewall.ps1`](../../util/rede_firewall/configurar_portproxy_firewall.ps1) (see [`util/rede_firewall/README.md`](../../util/rede_firewall/README.md)) to configure `netsh interface portproxy` and Windows Defender Firewall rules for ports `2222`, `8501`, and `8510`.
 
 ---
 
-## ⚡ 5.1 Gestão de Dependências com `uv` (Build Rápido & Lockfile)
+## ⚡ 5.1 Dependency Management with `uv` (Fast Builds & Lockfile)
 
-O [`Dockerfile`](../../Dockerfile) utiliza os binários estáticos do **`uv`** (escrito em Rust) para resolver e instalar as dependências travadas de [`pyproject.toml`](../../pyproject.toml) + [`uv.lock`](../../uv.lock) em `/opt/venv` com cache BuildKit (`--mount=type=cache,target=/root/.cache/uv`), mantendo `PATH="/opt/venv/bin:$PATH"` transparente para todos os comandos `python`, `streamlit`, `uvicorn` e `playwright`.
+The [`Dockerfile`](../../Dockerfile) uses the static binaries of **`uv`** (written in Rust) to resolve and install locked dependencies from [`pyproject.toml`](../../pyproject.toml) + [`uv.lock`](../../uv.lock) into `/opt/venv` with BuildKit caching (`--mount=type=cache,target=/root/.cache/uv`), keeping `PATH="/opt/venv/bin:$PATH"` transparent for all `python`, `streamlit`, `uvicorn`, and `playwright` commands.
 
-- **Compatibilidade com Inspeção SSL Corporativa (MPMS):** O container grava `/etc/uv/uv.toml` e configura `UV_SYSTEM_CERTS=true` + `UV_INSECURE_HOST` para os domínios PyPI e GitHub Releases (incluindo o modelo spaCy `pt_core_news_sm`).
-- **Atualizando Dependências:**
+- **Corporate SSL Inspection Compatibility (MPMS):** The container writes `/etc/uv/uv.toml` and configures `UV_SYSTEM_CERTS=true` + `UV_INSECURE_HOST` for PyPI and GitHub Releases domains (including the spaCy model `pt_core_news_sm`).
+- **Updating Dependencies:**
   ```bash
-  uv add <pacote>
-  # Atualiza o uv.lock após editar pyproject.toml:
+  uv add <package>
+  # Update uv.lock after editing pyproject.toml:
   uv lock
   ```
 
 ---
 
-## 🛠️ 6. Troubleshooting (WSL2 → WSL2 & Rede)
+## 🛠️ 6. Troubleshooting (WSL2 → WSL2 & Networking)
 
-### 1. API REST (`8510`) retorna `Connection reset by peer` para clientes externos
-- **Causa:** Por padrão, `BANCADA_API_BIND` no `.env` é `127.0.0.1` (loopback). Quando o tráfego chega de outra máquina via `netsh interface portproxy` do Windows para o IP interno do WSL2, o `wslrelay` derruba o encaminhamento para `127.0.0.1`.
-- **Solução:**
-  1. No `.env` da máquina de produção, defina `BANCADA_API_BIND="0.0.0.0"` (mantendo `127.0.0.1` como padrão seguro no `docker-compose.yml`) e recrie o container: `docker compose up -d api`.
-  2. No PowerShell (Admin) do Windows de produção, execute [`util/rede_firewall/configurar_portproxy_firewall.ps1`](../../util/rede_firewall/configurar_portproxy_firewall.ps1) para atualizar o `portproxy` e a regra de Firewall para a porta `8510` apontando para o IP interno atual do WSL2 (`hostname -I`).
+### 1. REST API (`8510`) returns `Connection reset by peer` for external clients
+- **Cause:** By default, `BANCADA_API_BIND` in `.env` is `127.0.0.1` (loopback). When traffic arrives from another machine via Windows `netsh interface portproxy` to the internal WSL2 IP, `wslrelay` drops forwarding to `127.0.0.1`.
+- **Solution:**
+  1. In the production machine's `.env`, set `BANCADA_API_BIND="0.0.0.0"` (keeping `127.0.0.1` as the secure default in `docker-compose.yml`) and recreate the container: `docker compose up -d api`.
+  2. In an elevated PowerShell (Admin) on the production Windows host, run [`util/rede_firewall/configurar_portproxy_firewall.ps1`](../../util/rede_firewall/configurar_portproxy_firewall.ps1) to update `portproxy` and the Firewall rule for port `8510` pointing to the current internal WSL2 IP (`hostname -I`).
 
-### 2. SSH (`2222`) ou portas `8501`/`8510` param de responder após reinício
-- **Causa:** O serviço `ssh` no WSL2 não inicia automaticamente após reboot ou o IP interno do WSL2 mudou.
-- **Solução:** No WSL2 de produção, rode `sudo service ssh start`, confira o IP com `hostname -I | awk '{print $1}'` e atualize o `portproxy` no PowerShell (Admin) para as portas `2222`, `8501` e `8510`.
+### 2. SSH (`2222`) or ports `8501`/`8510` stop responding after reboot
+- **Cause:** The `ssh` service in WSL2 does not start automatically after a reboot, or the internal WSL2 IP changed.
+- **Solution:** In the production WSL2 instance, run `sudo service ssh start`, check the IP with `hostname -I | awk '{print $1}'`, and update `portproxy` in PowerShell (Admin) for ports `2222`, `8501`, and `8510`.
 
-### 3. Erro `x509: certificate signed by unknown authority` no `docker compose`
-- **Causa:** O daemon Docker em um WSL2 recém-instalado ainda não confia no certificado raiz da inspeção SSL corporativa.
-- **Solução:** Copie o certificado `.crt` da CA para `/usr/local/share/ca-certificates/`, execute `sudo update-ca-certificates` e reinicie o serviço com `sudo service docker restart`.
-
+### 3. Error `x509: certificate signed by unknown authority` in `docker compose`
+- **Cause:** The Docker daemon on a freshly installed WSL2 instance does not yet trust the corporate SSL inspection root certificate.
+- **Solution:** Copy the CA `.crt` certificate to `/usr/local/share/ca-certificates/`, run `sudo update-ca-certificates`, and restart the service with `sudo service docker restart`.

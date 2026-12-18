@@ -1,7 +1,9 @@
-# Pipeline de Inteligência Artificial e Classificação de TAGs
+🌐 **Language / Idioma:** **English** | [Português (PT-BR)](pipeline_ia_classificacao_tags.pt-BR.md)
 
-> **Módulo Principal:** [`src/tag_classifier.py`](../../src/tag_classifier.py)  
-> **Testes Unitários:** [`tests/unit/test_ml_champion_pipeline.py`](../../tests/unit/test_ml_champion_pipeline.py) | [`tests/unit/test_tag_classifier.py`](../../tests/unit/test_tag_classifier.py)
+# Artificial Intelligence Pipeline and TAG Classification
+
+> **Main Module:** [`src/tag_classifier.py`](../../src/tag_classifier.py)  
+> **Unit Tests:** [`tests/unit/test_ml_champion_pipeline.py`](../../tests/unit/test_ml_champion_pipeline.py) | [`tests/unit/test_tag_classifier.py`](../../tests/unit/test_tag_classifier.py)
 
 <!-- doc-ref: src/tag_classifier.py::preclean_raw_text -->
 <!-- doc-ref: src/tag_classifier.py::clean_texts_batch -->
@@ -12,34 +14,34 @@
 
 ---
 
-## 🎯 1. Visão Geral do Motor de IA
+## 🎯 1. AI Engine Overview
 
-O Sistema Bancada STI utiliza Machine Learning supervisionado para categorizar automaticamente chamados de TI (atribuição de TAGs técnicas como `IMPRESSORA`, `HARDWARE`, `REDE`, `SISTEMAS`, `SENHAS`, `TELEFONIA`, etc.).
+The Bancada STI System uses supervised Machine Learning to automatically categorize IT tickets (assigning technical TAGs such as `IMPRESSORA`, `HARDWARE`, `REDE`, `SISTEMAS`, `SENHAS`, `TELEFONIA`, etc.).
 
-O pipeline foi projetado com arquitetura em dois níveis:
-1. **Nível 1 — Treinamento Rápido de Rotina (Modelo Campeão):** Instanciação direta da melhor arquitetura encontrada pelo GridSearchCV. Roda a cada ciclo do orquestrador em ~0.1s a 0.5s, eliminando o antigo gargalo de minutos por ciclo.
-2. **Nível 2 — Recalibração Profunda Periódica (GridSearchCV):** Varredura exaustiva de hiperparâmetros e algoritmos concorrentes executada mensalmente pelo `BancadaCronDaemon` ou sob demanda manual pela interface.
+The pipeline was designed with a two-tier architecture:
+1. **Tier 1 — Fast Routine Training (Champion Model):** Direct instantiation of the best architecture found by GridSearchCV. Runs on every orchestrator cycle in ~0.1s to 0.5s, eliminating the old multi-minute bottleneck per cycle.
+2. **Tier 2 — Periodic Deep Recalibration (GridSearchCV):** Exhaustive sweep of hyperparameters and competing algorithms executed monthly by `BancadaCronDaemon` or on demand manually via the UI.
 
 ---
 
-## 🏎️ 2. Aceleração de Pré-processamento spaCy em Lote
+## 🏎️ 2. Batch spaCy Preprocessing Acceleration
 
-O pré-processamento textual utiliza o modelo `pt_core_news_sm` do spaCy, aplicando as seguintes otimizações de alta performance:
+Text preprocessing uses spaCy's `pt_core_news_sm` model, applying the following high-performance optimizations:
 
-- **Desativação de Componentes Pesados:**
+- **Disabling Heavy Components:**
   ```python
   nlp = spacy.load("pt_core_news_sm", disable=["parser", "ner"])
   ```
-- **Processamento em Lote (`nlp.pipe`):**
-  A função `clean_texts_batch(texts, batch_size=256)` processa centenas de textos simultaneamente no loop interno C do spaCy, em vez de lematizar texto a texto via chamadas individuais.
-- **Preservação de Jargões e Entidades Técnicas de TI:**
-  Substituições Regex inteligentes protegem numerações de IP (`enderecoip`), componentes de hardware (`ssd`, `memoriaram`, `placadevideo`), suprimentos (`toner`, `fusor`) e códigos de erro antes da remoção de pontuação.
+- **Batch Processing (`nlp.pipe`):**
+  The `clean_texts_batch(texts, batch_size=256)` function processes hundreds of texts simultaneously in spaCy's internal C loop, instead of lemmatizing text by text via individual calls.
+- **Preservation of IT Jargon and Technical Entities:**
+  Smart regex substitutions protect IP addresses (`enderecoip`), hardware components (`ssd`, `memoriaram`, `placadevideo`), supplies (`toner`, `fusor`), and error codes before punctuation removal.
 
 ---
 
-## 🧬 3. Enriquecimento de Features (`compose_ticket_text`)
+## 🧬 3. Feature Enrichment (`compose_ticket_text`)
 
-Para evitar predições incorretas causadas por descrições curtas (ex: *"não funciona"* ou *"trocar"*), a função `compose_ticket_text()` unifica múltiplas dimensões do chamado:
+To prevent misclassifications caused by short descriptions (e.g., *"não funciona"* or *"trocar"*), the `compose_ticket_text()` function unifies multiple dimensions of the ticket:
 
 ```python
 def compose_ticket_text(row: dict) -> str:
@@ -61,13 +63,13 @@ def compose_ticket_text(row: dict) -> str:
     return " ".join(parts)
 ```
 
-Essa junção fornece ao classificador contexto crucial (por exemplo, a presença da unidade *"Cartório da 1ª Vara"* ou *"Gráfica"* ajuda a desambiguar chamados de impressora ou rede).
+This combination provides crucial context to the classifier (for example, the presence of the unit *"Cartório da 1ª Vara"* or *"Gráfica"* helps disambiguate printer or network tickets).
 
 ---
 
-## 🏆 4. Arquitetura do Modelo Campeão (`train_champion_model`)
+## 🏆 4. Champion Model Architecture (`train_champion_model`)
 
-Resultados empíricos de sintonia contínua revelaram que o modelo vencedor com maior assertividade (*F1-Score ponderado ~ 0.8423*) é composto por:
+Empirical results from continuous tuning revealed that the winning model with the highest accuracy (*weighted F1-Score ~ 0.8423*) consists of:
 
 ```python
 from sklearn.pipeline import Pipeline
@@ -90,23 +92,22 @@ champion_pipeline = Pipeline([
 ])
 ```
 
-### Características Técnicas:
-- **`ngram_range=(1, 2)`:** Captura uni-gramas e bi-gramas essenciais (ex: *"tela azul"*, *"cabo de rede"*, *"troca de toner"*).
-- **`class_weight='balanced'`:** Compensa desbalanceamento natural de classes (classes com poucos chamados não são ignoradas pelo classificador).
-- **`dual=False`:** Preferencial para problemas com mais instâncias do que features, reduzindo o tempo de convergência.
+### Technical Characteristics:
+- **`ngram_range=(1, 2)`:** Captures essential unigrams and bigrams (e.g., *"tela azul"*, *"cabo de rede"*, *"troca de toner"*).
+- **`class_weight='balanced'`:** Compensates for natural class imbalance (classes with few tickets are not ignored by the classifier).
+- **`dual=False`:** Preferred for problems with more instances than features, reducing convergence time.
 
 ---
 
-## ⚙️ 5. Recalibração Profunda Mensal (`--tune` / Cron Daemon)
+## ⚙️ 5. Monthly Deep Recalibration (`--tune` / Cron Daemon)
 
-O ajuste fino exaustivo roda via `retrain_and_tune_model_job()`:
-- Compara 4 famílias de algoritmos: `LinearSVC`, `RandomForestClassifier`, `MultinomialNB` e `ComplementNB`.
-- Validação cruzada com `StratifiedKFold(n_splits=5)`.
-- Paralelismo com `n_jobs` dinâmico baseado nos núcleos de CPU disponíveis no contêiner.
-- Salva o modelo treinado em `models/champion_model.joblib` e métricas de desempenho no banco de dados.
+Exhaustive fine-tuning runs via `retrain_and_tune_model_job()`:
+- Compares 4 algorithm families: `LinearSVC`, `RandomForestClassifier`, `MultinomialNB`, and `ComplementNB`.
+- Cross-validation with `StratifiedKFold(n_splits=5)`.
+- Parallelism with dynamic `n_jobs` based on the CPU cores available in the container.
+- Saves the trained model to `models/champion_model.joblib` and performance metrics to the database.
 
-### Como Disparar Manualmente via Terminal:
+### How to Trigger Manually via Terminal:
 ```bash
 docker exec bancada_streamlit_app python src/tag_classifier.py --tune
 ```
-

@@ -1,8 +1,10 @@
-# Guia do Agendador de Tarefas em Segundo Plano (BancadaCronDaemon)
+🌐 **Language / Idioma:** **English** | [Português (PT-BR)](agendador_cron_daemon_e_tarefas.pt-BR.md)
 
-> **Módulo do Serviço:** [`src/services/cron_scheduler.py`](../../src/services/cron_scheduler.py)  
+# Background Task Scheduler Guide (BancadaCronDaemon)
+
+> **Service Module:** [`src/services/cron_scheduler.py`](../../src/services/cron_scheduler.py)  
 > **DAO:** [`src/database/cron_db.py`](../../src/database/cron_db.py)  
-> **Interface de Controle:** [`src/tabs/configuracoes.py`](../../src/tabs/configuracoes.py)
+> **Control Interface:** [`src/tabs/configuracoes.py`](../../src/tabs/configuracoes.py)
 
 <!-- doc-ref: src/services/cron_scheduler.py::BancadaCronDaemon -->
 <!-- doc-ref: src/services/cron_scheduler.py::execute_task_by_id -->
@@ -12,57 +14,56 @@
 
 ---
 
-## 🎯 1. O que é o BancadaCronDaemon?
+## 🎯 1. What is BancadaCronDaemon?
 
-O `BancadaCronDaemon` é uma thread em background executada continuamente dentro do contêiner Docker da aplicação (`bancada_streamlit_app`). Ele é responsável por disparar rotinas periódicas de manutenção, sincronização e inteligência sem travar a interface do usuário nem exigir intervenção manual.
+`BancadaCronDaemon` is a background thread running continuously inside the application's Docker container (`bancada_streamlit_app`). It is responsible for triggering periodic maintenance, synchronization, and intelligence routines without blocking the user interface or requiring manual intervention.
 
 ---
 
-## 📅 2. Tarefas Agendadas Padrão (18 Rotinas em `DEFAULT_TASKS`)
+## 📅 2. Default Scheduled Tasks (18 Routines in `DEFAULT_TASKS`)
 
-| ID da Tarefa | Categoria | Tipo / Intervalo Padrão | Descrição |
+| Task ID | Category | Type / Default Interval | Description |
 | :--- | :--- | :--- | :--- |
-| **`whatsapp_d1`** | WhatsApp & Notificações | Horário fixo 12:00 (dias úteis) | Dispara alertas D-1 de plantões/viagens e portarias do dia via Evolution API (`src/syncs/sync_whatsapp_scheduler.py`) |
-| **`sync_portarias`** | Diário Oficial | Horário fixo 12:00 (dias úteis) | Consulta API de Atos e Normas do MPMS (`src/syncs/sync_portarias.py`) |
-| **`sync_plantoes_matutino`** | Planilhas | A cada 6 horas | Sincroniza escala do Plantão Matutino (DIT) do SharePoint e gera alertas (`src/syncs/sync_plantoes_alerts.py`) |
-| **`sync_plantoes_semanal`** | Planilhas | A cada 6 horas | Raspa escala semanal do SIMP via Playwright e gera notificações |
-| **`sync_fiscalizacao`** | Planilhas | A cada 12 horas | Sincroniza planilhas de fiscalização de contratos (`src/syncs/sync_fiscalizacao.py`) |
-| **`sync_garantia`** | Planilhas | A cada 12 horas | Sincroniza planilha de controle de garantias (`src/syncs/sync_garantia.py`) |
-| **`sync_viagens`** | Planilhas | A cada 4 horas | Baixa e atualiza a planilha de viagens técnicas (`src/syncs/sync_viagens.py`) |
-| **`sync_ferias`** | Planilhas | A cada 4 horas | Sincroniza previsão de férias e licenças (`src/syncs/sync_ferias.py`) |
-| **`sync_doacoes`** | Planilhas | A cada 7 dias | Sincronização incremental de doações, baixas e redistribuições (`src/syncs/sync_donations.py`) |
-| **`sync_unidades`** | Telefonia & Unidades | A cada 7 dias | Varre comarcas e procuradorias no portal público do MPMS |
-| **`sync_ramais`** | Telefonia & Unidades | A cada 7 dias | Extrai ramais dos PDFs oficiais da Intranet |
-| **`sync_oxe`** | Telefonia & Unidades | A cada 7 dias | Coleta ramais, IPs e MACs da central Alcatel-Lucent OXE |
-| **`sync_papercut`** | Hardware & Infraestrutura | A cada 7 dias | Exporta filas e MFDs do PaperCut MF |
-| **`orquestrador_chamados`** | Chamados TI | A cada 30 minutos (dias úteis, inativo por padrão) | Executa `orquestrador.py` (OTRS + CitSmart + Pré-processamento + IA) |
-| **`sync_calendario_ics`** | Calendário & Outlook | A cada 2 horas | Gera e publica `data/calendario.ics` RFC 5545 para assinatura no Outlook |
-| **`sync_ad_catalog`** | Diretório & Identidades | A cada 6 horas | Sincroniza OUs, usuários, grupos e computadores do Active Directory (`src/syncs/sync_ad_catalog.py`) |
-| **`sync_sccm`** | Hardware & Infraestrutura | A cada 12 horas | Atualiza inventário de estações, usuários e coleções do SCCM/MECM |
-| **`retrain_ia_gridsearch`** | Inteligência Artificial | A cada 30 dias (02:00) | Recalibração profunda via `GridSearchCV` (`src/tag_classifier.py --tune`) |
+| **`whatsapp_d1`** | WhatsApp & Notifications | Fixed time 12:00 (business days) | Sends D-1 alerts for on-call shifts/trips and daily ordinances via Evolution API (`src/syncs/sync_whatsapp_scheduler.py`) |
+| **`sync_portarias`** | Official Gazette | Fixed time 12:00 (business days) | Queries the MPMS Acts and Regulations API (`src/syncs/sync_portarias.py`) |
+| **`sync_plantoes_matutino`** | Spreadsheets | Every 6 hours | Synchronizes the Morning On-Call (DIT) schedule from SharePoint and generates alerts (`src/syncs/sync_plantoes_alerts.py`) |
+| **`sync_plantoes_semanal`** | Spreadsheets | Every 6 hours | Scrapes the weekly SIMP schedule via Playwright and generates notifications |
+| **`sync_fiscalizacao`** | Spreadsheets | Every 12 hours | Synchronizes contract inspection spreadsheets (`src/syncs/sync_fiscalizacao.py`) |
+| **`sync_garantia`** | Spreadsheets | Every 12 hours | Synchronizes the warranty control spreadsheet (`src/syncs/sync_garantia.py`) |
+| **`sync_viagens`** | Spreadsheets | Every 4 hours | Downloads and updates the technical trips spreadsheet (`src/syncs/sync_viagens.py`) |
+| **`sync_ferias`** | Spreadsheets | Every 4 hours | Synchronizes vacation and leave schedules (`src/syncs/sync_ferias.py`) |
+| **`sync_doacoes`** | Spreadsheets | Every 7 days | Incremental synchronization of donations, write-offs, and redistributions (`src/syncs/sync_donations.py`) |
+| **`sync_unidades`** | Telephony & Units | Every 7 days | Crawls judicial districts and prosecutor offices on the public MPMS portal |
+| **`sync_ramais`** | Telephony & Units | Every 7 days | Extracts extensions from official Intranet PDFs |
+| **`sync_oxe`** | Telephony & Units | Every 7 days | Collects extensions, IPs, and MACs from the Alcatel-Lucent OXE PBX |
+| **`sync_papercut`** | Hardware & Infrastructure | Every 7 days | Exports queues and MFDs from PaperCut MF |
+| **`orquestrador_chamados`** | IT Tickets | Every 30 minutes (business days, inactive by default) | Runs `orquestrador.py` (OTRS + CitSmart + Preprocessing + AI) |
+| **`sync_calendario_ics`** | Calendar & Outlook | Every 2 hours | Generates and publishes RFC 5545 `data/calendario.ics` for Outlook subscription |
+| **`sync_ad_catalog`** | Directory & Identities | Every 6 hours | Synchronizes OUs, users, groups, and computers from Active Directory (`src/syncs/sync_ad_catalog.py`) |
+| **`sync_sccm`** | Hardware & Infrastructure | Every 12 hours | Updates workstation, user, and collection inventory from SCCM/MECM |
+| **`retrain_ia_gridsearch`** | Artificial Intelligence | Every 30 days (02:00) | Deep recalibration via `GridSearchCV` (`src/tag_classifier.py --tune`) |
 
 ---
 
-## 🎛️ 3. Gerenciamento via Interface Gráfica e API REST
+## 🎛️ 3. Management via Web Interface and REST API
 
-Na aba **⚙️ Configurações** do dashboard (ou via endpoints `/api/v1/cron` da API REST):
-1. Acesse o sub-painel **Cron & Tarefas Agendadas**.
-2. É possível:
-   - Ativar ou desativar qualquer rotina com um clique (*toggle*).
-   - Ajustar o intervalo de disparo (minutos, horas ou dias).
-   - Visualizar o horário exato da última execução e da próxima execução programada.
-   - Disparar uma tarefa manualmente de forma avulsa clicando em **Executar Agora**.
+In the **⚙️ Configurações** (Settings) tab of the dashboard (or via `/api/v1/cron` endpoints of the REST API):
+1. Open the **Cron & Tarefas Agendadas** (Cron & Scheduled Tasks) sub-panel.
+2. You can:
+   - Enable or disable any routine with a single click (*toggle*).
+   - Adjust the execution interval (minutes, hours, or days).
+   - View the exact timestamp of the last execution and the next scheduled run.
+   - Manually trigger an ad-hoc task execution by clicking **Executar Agora** (Run Now).
 
 ---
 
-## 🔒 4. Arquitetura de Processo Único & Isolamento de Concorrência
+## 🔒 4. Single-Process Architecture & Concurrency Isolation
 
-Para garantir que tarefas em segundo plano executem de forma fluida, sem colisão e sem interferir umas nas outras:
+To ensure background tasks run smoothly without collisions or mutual interference:
 
-1. **Lock Global de Daemon (`DAEMON_LOCK_FILE`):** O `BancadaCronDaemon` registra o PID do processo primário. Instâncias secundárias entram automaticamente em modo cliente (apenas leitura e disparos manuais sob demanda), prevenindo duplicação de loops de agendamento.
-2. **Execução Concorrente em Threads Isoladas:** Cada tarefa disparada pelo cron é executada em sua própria thread assíncrona (`threading.Thread`). Uma rotina de longa duração (como a recalibração da IA ou raspagem do SIMP) **não bloqueia** o daemon de executar outras tarefas em seus horários programados.
-3. **Locks Dedicados por Domínio (`.lock`):** Cada tarefa possui seu próprio arquivo de lock temporário (ex: `portarias_sync.lock`, `donations_sync.lock`, `garantia_sync.lock`, `plantoes_matutino_sync.lock`, `plantoes_semanal_sync.lock`). Dessa forma, tarefas distintas nunca bloqueiam umas às outras.
-4. **Isolamento de Concorrência da Mesma Tarefa (`_executing_tasks`):** O daemon monitora o conjunto `_executing_tasks`. Se uma tarefa já estiver em andamento, o agendador não dispara uma segunda execução simultânea da mesma tarefa.
-5. **Orquestrador de Chamados sem Auto-Bloqueio:** O orquestrador opera como subprocesso desacoplado. O despachante do cron verifica exclusivamente se há outro processo ativo (`check_process_running`) no arquivo de lock do SO (`automated_otrs_citsmart.lock`), impedindo falsos positivos de auto-bloqueio entre a thread do daemon e o processo executor.
-6. **Proteção Contra Tarefas Interrompidas:** A limpeza de registros marcados como `'executando'` ocorre apenas no boot inicial (`cleanup_interrupted_cron_tasks`), recuperando graciosamente qualquer tarefa interrompida por desligamento do contêiner.
-
+1. **Global Daemon Lock (`DAEMON_LOCK_FILE`):** `BancadaCronDaemon` records the PID of the primary process. Secondary instances automatically enter client mode (read-only and on-demand manual triggers), preventing duplicate scheduling loops.
+2. **Concurrent Execution in Isolated Threads:** Each task triggered by the cron runs in its own asynchronous thread (`threading.Thread`). A long-running routine (such as AI recalibration or SIMP scraping) **does not block** the daemon from running other tasks at their scheduled times.
+3. **Domain-Dedicated Locks (`.lock`):** Each task has its own temporary lock file (e.g., `portarias_sync.lock`, `donations_sync.lock`, `garantia_sync.lock`, `plantoes_matutino_sync.lock`, `plantoes_semanal_sync.lock`). Thus, distinct tasks never block each other.
+4. **Same-Task Concurrency Isolation (`_executing_tasks`):** The daemon tracks the `_executing_tasks` set. If a task is already running, the scheduler will not trigger a second concurrent execution of the same task.
+5. **Ticket Orchestrator Without Self-Locking:** The orchestrator runs as a decoupled subprocess. The cron dispatcher exclusively checks whether another active process exists (`check_process_running`) in the OS lock file (`automated_otrs_citsmart.lock`), preventing self-locking false positives between the daemon thread and the executor process.
+6. **Interrupted Task Protection:** Cleanup of records marked as `'executando'` happens only during initial boot (`cleanup_interrupted_cron_tasks`), gracefully recovering any task interrupted by a container shutdown.

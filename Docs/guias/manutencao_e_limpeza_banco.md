@@ -1,53 +1,55 @@
-# Guia de Manutenção e Limpeza do Banco de Dados
+🌐 **Language / Idioma:** **English** | [Português (PT-BR)](manutencao_e_limpeza_banco.pt-BR.md)
 
-> **Scripts em:** `util/limpeza_banco/`  
-> **Suporte:** PostgreSQL e SQLite
+# Database Maintenance and Cleanup Guide
 
----
-
-## 🎯 1. Visão Geral
-
-Com o uso contínuo do sistema, certas tabelas podem acumular ruídos ou registros automáticos que afetam relatórios e o treinamento da inteligência artificial. Este guia reúne os utilitários de limpeza e sanitização do banco de dados.
+> **Scripts in:** `util/limpeza_banco/`  
+> **Support:** PostgreSQL and SQLite
 
 ---
 
-## 🧹 2. Remoção de Chamados Automáticos (`limpar_chamados.py`)
+## 🎯 1. Overview
 
-No OTRS, alguns e-mails e alertas automáticos geram chamados espúrios de robôs internos (ex: *"Monitoramento Adm Mpms"*, *"Adm Ticket Por Email"*).
+With continuous use of the system, certain tables may accumulate noise or automated records that affect reports and artificial intelligence training. This guide brings together the database cleanup and sanitization utilities.
 
-O script `util/limpeza_banco/limpar_chamados.py` purga esses registros da base para evitar distorções nas métricas da equipe.
+---
 
-### Como Executar:
+## 🧹 2. Removing Automated Tickets (`limpar_chamados.py`)
+
+In OTRS, certain emails and automated alerts generate spurious tickets from internal bots (e.g., *"Monitoramento Adm Mpms"*, *"Adm Ticket Por Email"*).
+
+The `util/limpeza_banco/limpar_chamados.py` script purges these records from the database to prevent distortion in team metrics.
+
+### How to Run:
 ```bash
 docker exec bancada_streamlit_app python util/limpeza_banco/limpar_chamados.py
 ```
 
 ---
 
-## 🖨️ 3. Limpeza de Tabelas de Apoio (Impressoras e Plantões)
+## 🖨️ 3. Cleaning Supporting Tables (Printers and On-Call Shifts)
 
-Em casos de importação corrompida de CSVs do PaperCut ou sincronização truncada de plantões, é recomendado resetar as tabelas para permitir uma nova carga limpa:
+In cases of corrupted PaperCut CSV imports or truncated on-call schedule synchronizations, it is recommended to reset the tables to allow a clean reload:
 
-### Resetar Tabela de Impressoras (`limpar_impressoras.py`):
+### Reset Printers Table (`limpar_impressoras.py`):
 ```bash
 docker exec bancada_streamlit_app python util/limpeza_banco/limpar_impressoras.py
 ```
 
-### Resetar Tabela de Plantões (`limpar_plantoes.py`):
+### Reset On-Call Shifts Table (`limpar_plantoes.py`):
 ```bash
 docker exec bancada_streamlit_app python util/limpeza_banco/limpar_plantoes.py
 ```
 
-### Resetar via SQL Direto no PostgreSQL:
+### Reset via Direct SQL in PostgreSQL:
 ```bash
 docker exec -i bancada_postgres_db psql -U bancada_user -d chamados -c "TRUNCATE impressoras CASCADE;"
 ```
 
 ---
 
-## 🧼 4. Sanitização de Valores `NaN` e Localidades Nulas
+## 🧼 4. Sanitizing `NaN` Values and Null Locations
 
-Se houver registros antigos com string `"nan"` ou `"não encontrado"` gravados nas colunas `unidade`, `cidade_predio` ou `localidade_fisica`, execute o script Python [`util/limpeza_banco/limpar_localidades_nan.py`](../../util/limpeza_banco/limpar_localidades_nan.py) ou o SQL [`util/limpeza_banco/limpar_localidades_nan.sql`](../../util/limpeza_banco/limpar_localidades_nan.sql):
+If legacy records contain the string `"nan"` or `"não encontrado"` stored in the `unidade`, `cidade_predio`, or `localidade_fisica` columns, run the Python script [`util/limpeza_banco/limpar_localidades_nan.py`](../../util/limpeza_banco/limpar_localidades_nan.py) or the SQL script [`util/limpeza_banco/limpar_localidades_nan.sql`](../../util/limpeza_banco/limpar_localidades_nan.sql):
 
 ```bash
 docker exec bancada_streamlit_app python util/limpeza_banco/limpar_localidades_nan.py
@@ -57,4 +59,3 @@ docker exec bancada_streamlit_app python util/limpeza_banco/limpar_localidades_n
 <!-- doc-ref: util/limpeza_banco/limpar_impressoras.py -->
 <!-- doc-ref: util/limpeza_banco/limpar_plantoes.py -->
 <!-- doc-ref: util/limpeza_banco/limpar_localidades_nan.py -->
-

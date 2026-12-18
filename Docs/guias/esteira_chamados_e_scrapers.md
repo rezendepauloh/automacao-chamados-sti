@@ -1,9 +1,11 @@
-# Guia da Esteira de Chamados e Motores de Scraping
+🌐 **Language / Idioma:** **English** | [Português (PT-BR)](esteira_chamados_e_scrapers.pt-BR.md)
+
+# Ticket Pipeline and Scraping Engines Guide
 
 > **Pipeline:** [`orquestrador.py`](../../orquestrador.py) | [`src/preprocess_chamados.py`](../../src/preprocess_chamados.py)  
-> **Scraper OTRS Veloz:** [`src/scrapers/otrs_scraper_fast.py`](../../src/scrapers/otrs_scraper_fast.py)  
-> **Scraper CitSmart:** [`src/scrapers/citsmart_scraper.py`](../../src/scrapers/citsmart_scraper.py)  
-> **Downloader SharePoint:** [`src/scrapers/sharepoint_downloader.py`](../../src/scrapers/sharepoint_downloader.py)
+> **Fast OTRS Scraper:** [`src/scrapers/otrs_scraper_fast.py`](../../src/scrapers/otrs_scraper_fast.py)  
+> **CitSmart Scraper:** [`src/scrapers/citsmart_scraper.py`](../../src/scrapers/citsmart_scraper.py)  
+> **SharePoint Downloader:** [`src/scrapers/sharepoint_downloader.py`](../../src/scrapers/sharepoint_downloader.py)
 
 <!-- doc-ref: orquestrador.py::acquire_lock -->
 <!-- doc-ref: orquestrador.py::release_lock -->
@@ -15,71 +17,70 @@
 
 ---
 
-## 🎯 1. Funcionamento do Orquestrador Mestre (`orquestrador.py`)
+## 🎯 1. How the Master Orchestrator Works (`orquestrador.py`)
 
-O orquestrador é o script central de coleta e sincronização contínua dos chamados de suporte técnico do MPMS, protegido por trava de PID (`acquire_lock` / `release_lock`) contra colisões de execução simultânea.
+The orchestrator is the central script for continuous collection and synchronization of MPMS IT support tickets, protected by a PID lock (`acquire_lock` / `release_lock`) against concurrent execution collisions.
 
 ```mermaid
 flowchart TD
-    A["Início do Orquestrador"] --> B["1. Coleta OTRS (otrs_scraper_fast.py)"]
-    B --> C["2. Coleta CitSmart (citsmart_scraper.py)"]
-    C --> D["3. Consolidação & Limpeza (src/preprocess_chamados.py)"]
-    D --> E["4. Classificação por IA Campeã (src/tag_classifier.py)"]
-    E --> F["5. Sincronização Relacional (PostgreSQL) & Resumo"]
-    F --> G["Fim do Ciclo (~1 min + contador de novos chamados)"]
+    A["Orchestrator Start"] --> B["1. OTRS Collection (otrs_scraper_fast.py)"]
+    B --> C["2. CitSmart Collection (citsmart_scraper.py)"]
+    C --> D["3. Consolidation & Cleaning (src/preprocess_chamados.py)"]
+    D --> E["4. Champion AI Classification (src/tag_classifier.py)"]
+    E --> F["5. Relational Sync (PostgreSQL) & Summary"]
+    F --> G["End of Cycle (~1 min + new ticket counter)"]
 ```
 
-### Como Executar o Orquestrador:
+### How to Run the Orchestrator:
 ```bash
 docker exec bancada_streamlit_app python orquestrador.py
 ```
 
 ---
 
-## ⚡ 2. Scraper OTRS Rápido vs Legado (Benchmark)
+## ⚡ 2. Fast OTRS Scraper vs. Legacy (Benchmark)
 
-Historicamente, o scraper do OTRS utilizava automação pesada (`src/scrapers/otrs_scraper.py`), sujeita a travamentos de renderização, alto consumo de memória e lentidão (mais de 4 minutos por ciclo).
+Historically, the OTRS scraper used heavy browser automation (`src/scrapers/otrs_scraper.py`), prone to rendering freezes, high memory consumption, and slow execution (over 4 minutes per cycle).
 
-A implementação atual [`src/scrapers/otrs_scraper_fast.py`](../../src/scrapers/otrs_scraper_fast.py):
-- Conecta-se via sessão HTTP nativa (`requests.Session`) com **política de retry automático de conexão** (`urllib3.util.retry.Retry` / `HTTPAdapter`), enviando credenciais autenticadas diretamente ao endpoint `/otrs/index.pl`.
-- Faz o parsing das tabelas de chamados com `BeautifulSoup`.
-- Abre os chamados não fechados em paralelo via `ThreadPoolExecutor` para capturar os artigos/comentários e notas mais recentes.
-- Grava logs persistentes consultáveis em tempo real pelo expander de logs na interface Streamlit (`src/components/status_banner.py`).
+The current implementation [`src/scrapers/otrs_scraper_fast.py`](../../src/scrapers/otrs_scraper_fast.py):
+- Connects via a native HTTP session (`requests.Session`) with an **automatic connection retry policy** (`urllib3.util.retry.Retry` / `HTTPAdapter`), sending authenticated credentials directly to the `/otrs/index.pl` endpoint.
+- Parses ticket tables using `BeautifulSoup`.
+- Opens non-closed tickets in parallel via `ThreadPoolExecutor` to capture the latest articles/comments and notes.
+- Writes persistent logs viewable in real time through the log expander in the Streamlit interface (`src/components/status_banner.py`).
 
-### Benchmark Comparativo (`util/comparar_scrapers.py`):
+### Comparative Benchmark (`util/comparar_scrapers.py`):
 ```text
 ======================================================================
-MÉTRICA                    OTRS RÁPIDO (HTTP)    OTRS LEGADO
+METRIC                     FAST OTRS (HTTP)      LEGACY OTRS
 ======================================================================
-Tempo Total (5 chamados)   8.95 segundos         40.29 segundos
-Aceleração Relativa        4.5x mais rápido no teste (24x em volume)
-Consumo de Recursos        Zero instâncias Chrome / 15MB RAM
-Falhas de Sessão / Timeout 0% falhas             Frequentes no Chrome
+Total Time (5 tickets)     8.95 seconds          40.29 seconds
+Relative Speedup           4.5x faster in test (24x at scale)
+Resource Consumption       Zero Chrome instances / 15MB RAM
+Session / Timeout Failures 0% failures           Frequent in Chrome
 ======================================================================
 ```
 
 ---
 
-## 🤖 3. Scraper CitSmart via Playwright
+## 🤖 3. CitSmart Scraper via Playwright
 
-A plataforma CitSmart possui renderização dinâmica pesada baseada em Single Page Application (SPA).
-- O módulo [`src/scrapers/citsmart_scraper.py`](../../src/scrapers/citsmart_scraper.py) utiliza Playwright com navegador Chromium headless otimizado para extração das tabelas de chamados e **raspagem dos comentários/históricos de atendimento** (`clean_html_comment`).
-- Os dados brutos são salvos em `data/01 - Dados Brutos` antes de passarem pela higienização (`src/preprocess_chamados.py`).
+The CitSmart platform relies on heavy dynamic rendering as a Single Page Application (SPA).
+- The [`src/scrapers/citsmart_scraper.py`](../../src/scrapers/citsmart_scraper.py) module uses Playwright with an optimized headless Chromium browser to extract ticket tables and **scrape service comments/histories** (`clean_html_comment`).
+- Raw data is saved to `data/01 - Dados Brutos` before going through sanitization (`src/preprocess_chamados.py`).
 
 ---
 
-## 📦 4. Ecossistema Completo de Scrapers (`src/scrapers/`)
+## 📦 4. Complete Scraper Ecosystem (`src/scrapers/`)
 
-| Módulo | Tecnologia | Finalidade |
+| Module | Technology | Purpose |
 | :--- | :--- | :--- |
-| `otrs_scraper_fast.py` | `requests` + `BeautifulSoup` | Coleta HTTP ultrarrápida de chamados e notas OTRS com retry automático |
-| `otrs_scraper.py` | Legado (referência) | Implementação histórica preservada para referência/benchmark |
-| `citsmart_scraper.py` | Playwright Chromium | Extração da fila e comentários do CitSmart |
-| `sharepoint_downloader.py` | HTTP Cache + Playwright | Download híbrido autenticado de planilhas corporativas (benchmark em `util/comparar_sharepoint_downloaders.py`) |
-| `oxe_scraper.py` | Playwright + REST API | Extração de ramais e dispositivos da Central Alcatel-Lucent OXE |
-| `papercut_scraper.py` | Playwright Chromium | Exportação CSV de filas e MFDs do PaperCut MF |
-| `plantoes_scraper.py` | Playwright + `requests` | Raspagem das escalas de sobreaviso SIMP e plantão matutino |
-| `ramais_scraper.py` | `requests` + `pdfplumber` | Extração tabular dos PDFs oficiais de ramais da Intranet |
-| `unidades_scraper.py` | `requests` + `BeautifulSoup` | Coleta de endereços e comarcas do portal institucional do MPMS |
-| `faq_scraper.py` | Playwright / SharePoint | Sincronização da base de manuais e FAQs corporativos |
-
+| `otrs_scraper_fast.py` | `requests` + `BeautifulSoup` | Ultra-fast HTTP collection of OTRS tickets and notes with automatic retry |
+| `otrs_scraper.py` | Legacy (reference) | Historical implementation preserved for reference/benchmarking |
+| `citsmart_scraper.py` | Playwright Chromium | Extraction of the CitSmart queue and comments |
+| `sharepoint_downloader.py` | HTTP Cache + Playwright | Hybrid authenticated download of corporate spreadsheets (benchmark in `util/comparar_sharepoint_downloaders.py`) |
+| `oxe_scraper.py` | Playwright + REST API | Extraction of extensions and devices from the Alcatel-Lucent OXE PBX |
+| `papercut_scraper.py` | Playwright Chromium | CSV export of PaperCut MF queues and MFDs |
+| `plantoes_scraper.py` | Playwright + `requests` | Scraping of SIMP on-call and morning shift schedules |
+| `ramais_scraper.py` | `requests` + `pdfplumber` | Tabular extraction from official Intranet extension PDFs |
+| `unidades_scraper.py` | `requests` + `BeautifulSoup` | Collection of addresses and judicial districts from the MPMS institutional portal |
+| `faq_scraper.py` | Playwright / SharePoint | Synchronization of the corporate manuals and FAQs knowledge base |

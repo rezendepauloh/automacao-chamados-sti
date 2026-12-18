@@ -1,7 +1,9 @@
-# Guia de Gestão de Bancada, Redistribuição e Termos
+🌐 **Language / Idioma:** **English** | [Português (PT-BR)](gestao_bancada_redistribuicao_termos.pt-BR.md)
 
-> **Módulo:** [`src/tabs/redistribuicao.py`](../../src/tabs/redistribuicao.py)  
-> **Relatório DMP / Patrimônio:** [`src/components/dmp_patrimonio_report.py`](../../src/components/dmp_patrimonio_report.py)  
+# Workbench Management, Redistribution, and Handover Terms Guide
+
+> **Module:** [`src/tabs/redistribuicao.py`](../../src/tabs/redistribuicao.py)  
+> **DMP / Asset Report:** [`src/components/dmp_patrimonio_report.py`](../../src/components/dmp_patrimonio_report.py)  
 > **DAO:** [`src/database/donations_db.py`](../../src/database/donations_db.py)
 
 <!-- doc-ref: src/components/dmp_patrimonio_report.py::parse_patrimonios_input -->
@@ -11,60 +13,59 @@
 
 ---
 
-## 🎯 1. Visão Geral do Módulo
+## 🎯 1. Module Overview
 
-O módulo de **Redistribuição & Bancada** gerencia o ciclo de vida físico de microcomputadores, notebooks e periféricos do MPMS após a substituição ou desativação:
+The **Redistribuição & Bancada** (Redistribution & Workbench) module manages the physical lifecycle of MPMS desktop computers, laptops, and peripherals after replacement or decommissioning:
 
-1. **Equipamentos em Bancada:** Máquinas recebidas do interior ou sede para testes, formatação ou troca de peças.
-2. **Preparo para Doação:** Máquinas revisadas e higienizadas destinadas a instituições beneficentes, escolas ou prefeituras conveniadas.
-3. **Preparo para Baixa Patrimonial:** Equipamentos obsoletos ou irrecuperáveis que passarão por descarte ecológico ou leilão.
-4. **Entregas ao DMP & Relatório Consolidado de Patrimônios:** Registro estruturado na tabela `entregas_dmp` e cruzamento multi-origem (`query_dmp_patrimonio_report` / `build_dmp_report_html` em `src/components/dmp_patrimonio_report.py`) unindo SCCM, Active Directory e planilha de doações.
-5. **Cálculo Logístico de Rotas:** Otimização do itinerário para transporte e entrega em comarcas do interior.
+1. **Workbench Equipment:** Machines received from regional districts or headquarters for testing, formatting, or parts replacement.
+2. **Donation Preparation:** Inspected and sanitized machines allocated to charitable institutions, schools, or partner municipalities.
+3. **Asset Write-Off Preparation:** Obsolete or unrecoverable equipment scheduled for ecological disposal or auction.
+4. **DMP Handovers & Consolidated Asset Report:** Structured logging in the `entregas_dmp` table and multi-source cross-referencing (`query_dmp_patrimonio_report` / `build_dmp_report_html` in `src/components/dmp_patrimonio_report.py`) combining SCCM, Active Directory, and the donations spreadsheet.
+5. **Logistical Route Calculation:** Itinerary optimization for transport and delivery to interior judicial districts.
 
 ---
 
-## 📋 2. Modal de Preparação & Geração de HTML para o DMP (OTRS)
+## 📋 2. Preparation Modal & HTML Generation for DMP (OTRS)
 
-Ao finalizar a preparação de um lote de máquinas, o analista clica em **"📝 Gerar Texto do Chamado"**. O sistema oferece filtros avançados (data de preparo, movimentação, equipamento, unidade) e gera automaticamente um assunto padronizado e um bloco HTML estilizado pronto para colagem no chamado:
+Upon finishing the preparation of a batch of machines, the analyst clicks **"📝 Gerar Texto do Chamado"** (Generate Ticket Text). The system provides advanced filters (preparation date, movement type, equipment, unit) and automatically generates a standardized subject line and a styled HTML block ready to paste into the ticket:
 
-### Campos e Colunas do Relatório:
-- **`#`**: Numeração sequencial ordinal.
-- **`Patrimônio`**: Número do patrimônio do equipamento tombado.
-- **`Modelo`**: Modelo do equipamento (ex: HP EliteDesk 800 G5, Dell OptiPlex 7050).
-- **`Serial Number PC`**: Número de série do gabinete/computador.
-- **`Equipamento`**: Tipo do equipamento (Computador, Notebook, etc.).
-- **`Memória RAM`**: Exibido dinamicamente quando preenchido na planilha oficial (ex: `16 GB (2x 8GB)`, `8 GB (1x 8GB)`), atendendo aos questionamentos da administração superior e do DMP sobre a quantidade e capacidade dos pentes entregues.
-- **`SSD / HD`**: Capacidade e tipo de armazenamento instalado (ex: `256 GB SSD`, `500 GB HD`).
-- **`Motivo/Obs`**: Observações técnicas ou motivo de baixa patrimonial.
+### Report Fields and Columns:
+- **`#`**: Sequential ordinal numbering.
+- **`Patrimônio`**: Asset tag number of the registered equipment.
+- **`Modelo`**: Equipment model (e.g., HP EliteDesk 800 G5, Dell OptiPlex 7050).
+- **`Serial Number PC`**: Chassis/computer serial number.
+- **`Equipamento`**: Equipment type (Desktop, Laptop, etc.).
+- **`Memória RAM`**: Dynamically displayed when filled in the official spreadsheet (e.g., `16 GB (2x 8GB)`, `8 GB (1x 8GB)`), addressing inquiries from senior administration and DMP regarding the quantity and capacity of delivered modules.
+- **`SSD / HD`**: Installed storage capacity and type (e.g., `256 GB SSD`, `500 GB HD`).
+- **`Motivo/Obs`**: Technical notes or reason for asset write-off.
 
-### Resguardo Institucional Universal (Doação, Baixa, Redistribuição e Garantia):
-Para todos os lotes que envolvem computadores/notebooks, o relatório insere automaticamente observações individuais por tipo de movimentação e a **Nota de Conferência e Entrega (DMP)** no rodapé:
+### Universal Institutional Safeguard (Donation, Write-Off, Redistribution, and Warranty):
+For all batches involving computers/laptops, the report automatically inserts individual notes per movement type and the **Nota de Conferência e Entrega (DMP)** (Verification and Handover Note) in the footer:
 > *"📌 **Nota de Conferência e Entrega:** Registramos que todas as máquinas destinadas a [movimentações] relacionadas neste chamado saíram da bancada técnica e foram entregues completas ao setor responsável, devidamente montadas com seus respectivos discos de armazenamento (HD/SSD) e memórias RAM."*
 
-### Como Utilizar:
-1. Na aba **Redistribuição**, acesse o painel **Gerador de Texto (Preparo)** na barra lateral.
-2. Selecione a **Data de Preparo** e eventuais filtros avançados do lote.
-3. Clique em **"📝 Gerar Texto do Chamado"**.
-4. O modal exibirá o assunto do chamado, o texto renderizado e o código-fonte HTML.
-5. No chamado correspondente no **OTRS**:
-   - Abra a caixa de resposta ou nota interna.
-   - Clique no ícone de visualização de código HTML do editor do OTRS (`<>` ou botão HTML).
-   - Cole o código copiado e salve.
+### How to Use:
+1. In the **Redistribuição** (Redistribution) tab, open the **Gerador de Texto (Preparo)** (Text Generator - Preparation) panel in the sidebar.
+2. Select the **Data de Preparo** (Preparation Date) and any advanced batch filters.
+3. Click **"📝 Gerar Texto do Chamado"**.
+4. The modal displays the ticket subject, rendered text, and HTML source code.
+5. In the corresponding **OTRS** ticket:
+   - Open the reply or internal note box.
+   - Click the HTML source view icon in the OTRS editor (`<>` or HTML button).
+   - Paste the copied code and save.
 
 ---
 
-## 🚚 3. Otimização de Rotas de Entrega
+## 🚚 3. Delivery Route Optimization
 
-O sistema calcula distâncias entre a sede (Campo Grande) e as comarcas do interior cadastradas:
-- Utiliza algoritmo de caminho mais curto para agrupar polos regionais (ex: Polo Dourados, Polo Três Lagoas, Polo Corumbá).
-- Minimiza custos de deslocamento da equipe técnica em viagens de entrega de novos parques de TI.
+The system calculates distances between headquarters (Campo Grande) and registered interior judicial districts:
+- Uses a shortest-path algorithm to group regional hubs (e.g., Polo Dourados, Polo Três Lagoas, Polo Corumbá).
+- Minimizes travel costs for the technical team during trips to deliver new IT equipment.
 
 ---
 
-## 📊 4. Sincronização Incremental da Planilha de Doações e Baixas
+## 📊 4. Incremental Synchronization of the Donations and Write-Offs Spreadsheet
 
-A planilha de doações pode ser sincronizada via link oficial do SharePoint ou por arquivo local/OneDrive:
-- **Prioridade 1:** Link do SharePoint ou caminho configurado na aba **Configurações > 📂 SharePoint & Planilhas** (`DONATIONS_EXCEL_RELATIVE_PATH`).
-- **Prioridade 2 (Fallback):** Variável `DONATIONS_EXCEL_RELATIVE_PATH` no arquivo `.env`.
-- **Download & Sincronização Incremental:** Ao informar uma URL do SharePoint (`https://...`), o robô (`src/syncs/sync_donations.py`) efetua o download para `uploads/doacoes_redistribuicao.xlsx` e executa sincronização incremental na base de dados (`donations_db.py`), preservando registros e evitando sobrescritas destrutivas.
-
+The donations spreadsheet can be synchronized via an official SharePoint link or a local/OneDrive file:
+- **Priority 1:** SharePoint link or path configured under **Configurações > 📂 SharePoint & Planilhas** (`DONATIONS_EXCEL_RELATIVE_PATH`).
+- **Priority 2 (Fallback):** `DONATIONS_EXCEL_RELATIVE_PATH` variable in the `.env` file.
+- **Download & Incremental Sync:** When a SharePoint URL (`https://...`) is provided, the worker (`src/syncs/sync_donations.py`) downloads it to `uploads/doacoes_redistribuicao.xlsx` and performs an incremental database synchronization (`donations_db.py`), preserving existing records and avoiding destructive overwrites.

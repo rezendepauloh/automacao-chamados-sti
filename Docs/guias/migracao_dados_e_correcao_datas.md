@@ -1,55 +1,57 @@
-# Guia de Migração de Dados e Correção de Datas
+🌐 **Language / Idioma:** **English** | [Português (PT-BR)](migracao_dados_e_correcao_datas.pt-BR.md)
 
-> **Scripts em:** `util/migracoes/`  
-> **Banco:** PostgreSQL & SQLite
+# Data Migration and Date Normalization Guide
 
----
-
-## 🎯 1. Visão Geral
-
-Este guia orienta a execução dos scripts de migração estrutural, normalização de datas ISO e conversão entre motores de banco de dados.
+> **Scripts in:** `util/migracoes/`  
+> **Database:** PostgreSQL & SQLite
 
 ---
 
-## 🐘 2. Migração do SQLite para PostgreSQL (`migrar_sqlite_para_postgres.py`)
+## 🎯 1. Overview
 
-Para transferir integralmente os dados do arquivo SQLite legado (`data/chamados.db`) para o PostgreSQL rodando no contêiner `bancada_postgres_db`:
+This guide covers running scripts for structural migration, ISO date normalization, and conversion between database engines.
 
-### Como Executar:
+---
+
+## 🐘 2. Migrating from SQLite to PostgreSQL (`migrar_sqlite_para_postgres.py`)
+
+To transfer all data from the legacy SQLite file (`data/chamados.db`) to PostgreSQL running in the `bancada_postgres_db` container:
+
+### How to Run:
 ```bash
 docker exec -e POSTGRES_HOST=db bancada_streamlit_app python util/migracoes/migrar_sqlite_para_postgres.py
 ```
 
-### O que o script faz:
-1. Conecta-se ao SQLite e ao PostgreSQL.
-2. Inspeciona e replica o schema de mais de 35 tabelas.
-3. Transfere os dados linha a linha com batch commits.
-4. Ajusta as sequences primárias do PostgreSQL para evitar conflitos de ID nas próximas inserções.
+### What the script does:
+1. Connects to both SQLite and PostgreSQL.
+2. Inspects and replicates the schema of more than 35 tables.
+3. Transfers data row by row using batch commits.
+4. Resets PostgreSQL primary sequences to prevent ID conflicts on subsequent inserts.
 
 ---
 
-## 📅 3. Correção e Normalização de Datas (`fix_db_dates.py`)
+## 📅 3. Date Correction and Normalization (`fix_db_dates.py`)
 
-Chamados legados importados de planilhas Excel antigas podem conter datas no formato brasileiro `DD/MM/YYYY HH:MM:SS` ou com dias e meses invertidos acidentalmente.
+Legacy tickets imported from old Excel spreadsheets may contain dates in the Brazilian format `DD/MM/YYYY HH:MM:SS` or with accidentally swapped days and months.
 
-### Diagnóstico de Datas (`inspect_db_dates.py`):
+### Date Diagnostics (`inspect_db_dates.py`):
 ```bash
 docker exec bancada_streamlit_app python util/diagnosticos/inspect_db_dates.py
 ```
 
-### Correção Automática (`fix_db_dates.py` e `fix_db_invert_dates.py`):
+### Automatic Correction (`fix_db_dates.py` and `fix_db_invert_dates.py`):
 ```bash
 docker exec bancada_streamlit_app python util/migracoes/fix_db_dates.py
 docker exec bancada_streamlit_app python util/migracoes/fix_db_invert_dates.py
 ```
-- Converte qualquer data no padrão brasileiro para o padrão ISO internacional (`YYYY-MM-DD HH:MM:SS`).
-- Detecta datas no futuro e corrige inversões onde o dia foi gravado no lugar do mês.
+- Converts any date in the Brazilian format to the international ISO standard (`YYYY-MM-DD HH:MM:SS`).
+- Detects future dates and fixes inversions where the day was recorded in place of the month.
 
 ---
 
-## 🏢 4. Migração de Cadastros Manuais de Prédios (`migrate_manual_entries.py`)
+## 🏢 4. Migrating Manual Building Entries (`migrate_manual_entries.py`)
 
-Transfere dados que estavam definidos estaticamente no código Python para a tabela relacional `unidades_manuais`, permitindo edição via interface gráfica:
+Transfers data that was statically defined in Python code to the relational `unidades_manuais` table, enabling editing via the web interface:
 
 ```bash
 docker exec bancada_streamlit_app python util/migracoes/migrate_manual_entries.py
@@ -59,4 +61,3 @@ docker exec bancada_streamlit_app python util/migracoes/migrate_manual_entries.p
 <!-- doc-ref: util/migracoes/fix_db_dates.py -->
 <!-- doc-ref: util/migracoes/fix_db_invert_dates.py -->
 <!-- doc-ref: util/migracoes/migrate_manual_entries.py -->
-
