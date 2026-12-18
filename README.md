@@ -196,7 +196,6 @@ automacao-chamados-sti/
 ├── .python-version                   # Versão Python travada (3.11) para o uv
 ├── pyproject.toml                    # Manifesto PEP 621 de dependências diretas e configuração [tool.uv]
 ├── uv.lock                           # Lockfile determinístico gerado pelo uv
-├── requirements.txt                  # Exportação travada via `uv export` (compatibilidade legada)
 ├── sistema-bancada.desktop           # Atalho para o menu de aplicativos desktop do Linux
 │
 ├── Docs/                             # 📚 Central Unificada de Documentação Técnica
@@ -378,9 +377,8 @@ O projeto gerencia dependências de forma determinística com **`uv`** (`pyproje
 # Sincronizar ambiente local Python 3.11 idêntico ao container
 uv sync --frozen
 
-# Adicionar ou atualizar dependências e manter requirements.txt legado sincronizado
+# Adicionar ou atualizar dependências no pyproject.toml e uv.lock
 uv add <pacote>
-uv export --frozen --no-dev --no-hashes --no-emit-project -o requirements.txt
 ```
 
 ---

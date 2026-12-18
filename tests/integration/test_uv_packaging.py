@@ -86,6 +86,10 @@ class TestUvPackaging(unittest.TestCase):
         self.assertIn('name = "pt-core-news-sm"', lock_content)
         self.assertIn('name = "streamlit"', lock_content)
         self.assertIn('name = "spacy"', lock_content)
+        self.assertFalse(
+            (PROJECT_ROOT / "requirements.txt").exists(),
+            "Arquivo legado requirements.txt deve ser removido após migração completa para uv.",
+        )
 
     def test_dockerfile_uses_uv_and_preserves_corporate_tls(self):
         dockerfile = PROJECT_ROOT / "Dockerfile"

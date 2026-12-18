@@ -90,7 +90,7 @@ Para ambientes onde o desenvolvimento ocorre em uma máquina WSL e a produção 
    ```bash
    ./util/deploy/migrar_para_producao.sh
    ```
-3. **Deploy contínuo de atualizações de código** (preserva `.env`, `.secret.key`, banco e dados de produção; executa `--build` apenas quando `Dockerfile`, `pyproject.toml`, `uv.lock` ou `requirements.txt` mudam, usando `--no-build` + `restart` nos demais casos e como fallback seguro contra bloqueios TLS/proxy):
+3. **Deploy contínuo de atualizações de código** (preserva `.env`, `.secret.key`, banco e dados de produção; executa `--build` apenas quando `Dockerfile`, `pyproject.toml` ou `uv.lock` mudam, usando `--no-build` + `restart` nos demais casos e como fallback seguro contra bloqueios TLS/proxy):
    ```bash
    ./00-iniciar.sh --deploy
    # ou
@@ -108,8 +108,8 @@ O [`Dockerfile`](../../Dockerfile) utiliza os binários estáticos do **`uv`** (
 - **Atualizando Dependências:**
   ```bash
   uv add <pacote>
-  # Mantém o requirements.txt legado sincronizado (ex.: builds externos):
-  uv export --frozen --no-dev --no-hashes --no-emit-project -o requirements.txt
+  # Atualiza o uv.lock após editar pyproject.toml:
+  uv lock
   ```
 
 ---

@@ -81,7 +81,7 @@ class TestVersioningGovernance(unittest.TestCase):
             path = line[3:].strip().split(" -> ")[-1]
             changed_files.append(path)
 
-        functional_prefixes = ("src/", "dashboard.py", "init.py", "orquestrador.py", "Dockerfile", "docker-compose.yml", "pyproject.toml", "uv.lock", "requirements.txt")
+        functional_prefixes = ("src/", "dashboard.py", "init.py", "orquestrador.py", "Dockerfile", "docker-compose.yml", "pyproject.toml", "uv.lock")
         has_functional_change = any(p.startswith(functional_prefixes) or p in functional_prefixes for p in changed_files)
 
         if has_functional_change:

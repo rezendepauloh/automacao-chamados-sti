@@ -83,7 +83,6 @@ automacao-chamados-sti/
 ├── .python-version             # Versão Python padrão do projeto (3.11) lida pelo uv
 ├── pyproject.toml              # Manifesto principal de dependências diretas e configuração [tool.uv]
 ├── uv.lock                     # Lockfile determinístico com hashes SHA-256 gerado pelo uv
-├── requirements.txt            # Exportação travada via `uv export` (compatibilidade legada)
 │
 ├── Docs/                       # 📚 Central Unificada de Documentação Técnica (governada por Docs as Code)
 │   ├── README.md               # Índice mestre navegável com hyperlinks
@@ -263,5 +262,5 @@ A suíte de testes integra automaticamente a barreira `TestDocsAsCodeGovernance`
 | **Migração Inicial Completa (WSL → WSL)** | `./util/deploy/migrar_para_producao.sh` |
 | **Sincronizar Ambiente Local (`uv`)** | `uv sync --frozen` |
 | **Rodar Suíte de Testes Local (`uv`)** | `uv run --frozen python tests/run_all.py` |
-| **Atualizar Lockfile e Exportação Legada** | `uv lock && uv export --frozen --no-dev --no-hashes --no-emit-project -o requirements.txt` |
+| **Atualizar Lockfile (`uv.lock`)** | `uv lock` |
 
