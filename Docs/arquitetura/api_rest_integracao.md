@@ -20,7 +20,7 @@ The **Bancada STI REST API** was designed to enable open, standardized, and secu
 ## 🏗️ 1. Architecture and Isolation
 
 - **Dedicated container (`bancada_api_server`):** Runs in a separate process and container from `bancada_streamlit_app`, ensuring that failures or load spikes in Streamlit do not bring down the API and vice versa.
-- **Stack:** Starlette (ASGI) + Uvicorn + Pydantic v2.
+- **Stack:** FastAPI (ASGI) + Uvicorn + Pydantic v2 (automatic OpenAPI 3.0.3; `src/api/openapi.py` kept as legacy until final cleanup).
 - **Database Hardening:** PostgreSQL operates with `max_connections=100`, `statement_timeout=15000` (15s), `idle_in_transaction_session_timeout=30000` (30s), and `lock_timeout=5000` (5s).
 
 ---
@@ -55,3 +55,8 @@ The **Bancada STI REST API** was designed to enable open, standardized, and secu
   - `POST /api/v1/cron/{task_id}/trigger` (sets `run_requested = 1`)
   - `PATCH /api/v1/cron/{task_id}` (enables/disables or adjusts schedule)
 - **Infrastructure and Catalogs:** `GET /api/v1/oxe`, `GET /api/v1/impressoras`, `GET /api/v1/ramais`, `GET /api/v1/unidades`, `GET /api/v1/sccm`.
+- **Schedules, Knowledge Base, and Operations:** `GET /api/v1/plantoes`, `GET /api/v1/ferias`, `GET /api/v1/viagens`, `GET /api/v1/eventos`, `GET /api/v1/faqs`, `GET /api/v1/doacoes`, `GET /api/v1/garantia`, `GET /api/v1/notificacoes`.
+- **Encrypted Vault (Fail-Closed, never cached):**
+  - `GET /api/v1/senhas` (metadata only — never returns `senha_cifrada` or plaintext)
+  - `POST /api/v1/senhas/{item_id}/reveal` (on-demand Fernet decrypt with `Cache-Control: no-store`)
+- **Offline-First PWA Shell (`web/`):** `GET /` (`StaticFiles`), `GET /sw.js` (`Service-Worker-Allowed: /`, `Cache-Control: no-cache`), `GET /manifest.webmanifest`.

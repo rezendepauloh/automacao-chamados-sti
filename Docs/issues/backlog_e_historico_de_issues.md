@@ -11,7 +11,7 @@
 ## 🏆 1. Recent Improvements and Delivery History
 
 ### 🚀 Milestone: Docs-as-Code Governance, REST API, Markdown FAQs & OXE (Dec/2026)
-- [x] **Isolated REST API (`src/api/`):** ASGI Starlette + Uvicorn + Pydantic v2 service in a dedicated container (`bancada_api_server:8510`) with *fail-closed* authentication, per-IP rate limiting, and OpenAPI/Swagger (`/docs`).
+- [x] **Isolated REST API (`src/api/`):** ASGI FastAPI + Uvicorn + Pydantic v2 service in a dedicated container (`bancada_api_server:8510`) with *fail-closed* authentication, per-IP rate limiting, automatic OpenAPI 3.0.3/Swagger (`/docs`), and coexisting Offline-First Vanilla JS PWA prototype (`web/` — Phases 0–4 on branch `feat/fastapi-pwa-migration`, tracked in [Issue #3](https://github.com/rezendepauloh/automacao-chamados-sti/issues/3)).
 - [x] **Initial Migration & Continuous WSL → WSL Deploy:** Scripts [`util/deploy/migrar_para_producao.sh`](../../util/deploy/migrar_para_producao.sh), `./00-iniciar.sh --deploy`, and [`util/rede_firewall/configurar_portproxy_firewall.ps1`](../../util/rede_firewall/configurar_portproxy_firewall.ps1).
 - [x] **Markdown Manuals & Standalone HTML Export (`src/services/faq_markdown.py`):** Integration with the SharePoint `Manuais Markdown` library, deduplication, media/callout resolution, and self-contained `.html` export.
 - [x] **OXE Telephone Exchange — Available Extensions & Official Ranges (`src/tabs/central_telefonica.py`):** Automatic numeric gap detection, custom range support, and real-time cross-referenced **Official Ranges by Unit** subtab.

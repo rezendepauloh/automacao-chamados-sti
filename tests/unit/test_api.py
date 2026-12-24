@@ -46,7 +46,7 @@ def call_asgi(
     json_body: Optional[dict] = None,
     client_ip: str = "127.0.0.1",
 ) -> Tuple[int, Dict[str, str], dict]:
-    """Executa uma requisição ASGI diretamente contra a aplicação Starlette sem rede."""
+    """Executa uma requisição ASGI diretamente contra a aplicação FastAPI sem rede."""
     body_bytes = json.dumps(json_body).encode("utf-8") if json_body is not None else b""
     raw_headers: List[Tuple[bytes, bytes]] = []
     if json_body is not None:
@@ -265,6 +265,19 @@ class TestBancadaRestApi(unittest.TestCase):
         self.assertEqual(status_spec, 200)
         self.assertEqual(spec["openapi"], "3.0.3")
         self.assertIn("/api/v1/chamados/{chamado_id}", spec["paths"])
+        self.assertIn("ApiKeyAuth", spec.get("components", {}).get("securitySchemes", {}))
+        self.assertIn("BearerAuth", spec.get("components", {}).get("securitySchemes", {}))
+        self.assertIn("ChamadoUpdatePayload", spec.get("components", {}).get("schemas", {}))
+
+        status_docs, _, docs = call_asgi("GET", "/docs")
+        self.assertEqual(status_docs, 200)
+        self.assertIn("swagger-ui", docs.get("raw", "").lower())
+
+        with patch.dict(os.environ, {"BANCADA_API_DOCS_ENABLED": "false"}, clear=False):
+            st_off_spec, _, _ = call_asgi("GET", "/openapi.json")
+            st_off_docs, _, _ = call_asgi("GET", "/docs")
+            self.assertEqual(st_off_spec, 404)
+            self.assertEqual(st_off_docs, 404)
 
     def test_auth_fail_closed_and_invalid_credentials(self):
         # 1. Sem BANCADA_API_KEY configurada -> 503 Fail-Closed
@@ -428,6 +441,144 @@ class TestBancadaRestApi(unittest.TestCase):
         st_sccm, _, sccm = call_asgi("GET", "/api/v1/sccm", query_string="search=ESTACAO-01", headers=auth)
         self.assertEqual(st_sccm, 200)
         self.assertEqual(sccm["count"], 1)
+
+    def test_fastapi_query_validation_and_put_update(self):
+        auth = {"X-API-Key": TEST_API_KEY}
+
+        # Validação automática de query params (limit não numérico -> 422)
+        st_bad_limit, _, _ = call_asgi("GET", "/api/v1/chamados", query_string="limit=abc", headers=auth)
+        self.assertEqual(st_bad_limit, 422)
+
+        # Localidades separadas por vírgula
+        st_locs, _, res_locs = call_asgi(
+            "GET",
+            "/api/v1/chamados",
+            query_string="status=Todos&localidades=Sede,Dourados",
+            headers=auth,
+        )
+        self.assertEqual(st_locs, 200)
+        self.assertEqual(len(res_locs["items"]), 2)
+
+        # PUT também suportado além de PATCH
+        st_put, _, put_res = call_asgi(
+            "PUT",
+            "/api/v1/chamados/2026001",
+            headers=auth,
+            json_body={"status": "Aguardando", "tag": "Impressora"},
+        )
+        self.assertEqual(st_put, 200)
+        self.assertEqual(put_res["chamado"]["status"], "Aguardando")
+
+    def test_pwa_static_shell_routes(self):
+        # Shell HTML deve servir sem exigir API Key
+        st_index, _, index_body = call_asgi("GET", "/")
+        self.assertEqual(st_index, 200)
+        self.assertIn("Bancada STI", index_body.get("raw", ""))
+
+        # Manifest PWA válido
+        st_man, _, manifest = call_asgi("GET", "/manifest.webmanifest")
+        self.assertEqual(st_man, 200)
+        self.assertEqual(manifest.get("short_name"), "Bancada STI")
+        self.assertEqual(manifest.get("display"), "standalone")
+
+        # Service Worker com cabeçalho Service-Worker-Allowed e no-cache
+        st_sw, sw_headers, sw_body = call_asgi("GET", "/sw.js")
+        self.assertEqual(st_sw, 200)
+        self.assertEqual(sw_headers.get("service-worker-allowed"), "/")
+        self.assertIn("no-cache", sw_headers.get("cache-control", ""))
+        self.assertIn("bancada-static-v6", sw_body.get("raw", ""))
+
+        # Assets estáticos essenciais
+        for asset in (
+            "/icon.svg",
+            "/css/app.css",
+            "/js/app.js",
+            "/js/api.js",
+            "/js/offline-db.js",
+            "/js/crypto-vault.js",
+            "/js/views/chamados.js",
+            "/js/views/ramais.js",
+            "/js/views/faqs.js",
+            "/js/views/escalas.js",
+            "/js/views/infra_cache.js",
+            "/js/views/operacoes.js",
+            "/js/views/cofre.js",
+        ):
+            st_asset, _, _ = call_asgi("GET", asset)
+            self.assertEqual(st_asset, 200, f"Asset PWA indisponível: {asset}")
+
+    def test_phase2_schedules_and_faqs_endpoints(self):
+        auth = {"X-API-Key": TEST_API_KEY}
+        for path in (
+            "/api/v1/plantoes",
+            "/api/v1/ferias",
+            "/api/v1/viagens",
+            "/api/v1/eventos",
+            "/api/v1/faqs",
+            "/api/v1/doacoes",
+            "/api/v1/garantia",
+            "/api/v1/notificacoes",
+        ):
+            st, _, data = call_asgi("GET", path, headers=auth)
+            self.assertEqual(st, 200, f"Endpoint Fase 2/3 falhou: {path}")
+            self.assertIn("count", data)
+
+    def test_senhas_metadata_and_reveal_fail_closed(self):
+        from cryptography.fernet import Fernet
+
+        auth = {"X-API-Key": TEST_API_KEY}
+        key = Fernet.generate_key().decode("ascii")
+        secret_plain = "S3nha_D3_T3st3_Sup3r_S3gur4!"
+        secret_cipher = Fernet(key.encode("ascii")).encrypt(secret_plain.encode("utf-8")).decode("ascii")
+
+        conn = sqlite3.connect(self.db_path)
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS senhas_cofre (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                titulo TEXT NOT NULL,
+                categoria TEXT NOT NULL,
+                url_sistema TEXT DEFAULT '',
+                usuario TEXT NOT NULL,
+                senha_cifrada TEXT NOT NULL,
+                observacoes TEXT DEFAULT '',
+                data_criacao TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                data_atualizacao TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        conn.execute(
+            "INSERT INTO senhas_cofre (titulo, categoria, usuario, senha_cifrada) VALUES (?, ?, ?, ?)",
+            ("Switch Core Demo", "Rede & Switches", "admin.demo", secret_cipher),
+        )
+        conn.commit()
+        conn.close()
+
+        # 1. Listagem retorna SOMENTE metadados (sem senha_cifrada e sem texto puro)
+        st_list, _, meta = call_asgi("GET", "/api/v1/senhas", headers=auth)
+        self.assertEqual(st_list, 200)
+        self.assertEqual(meta["count"], 1)
+        row = meta["items"][0]
+        self.assertEqual(row["titulo"], "Switch Core Demo")
+        self.assertNotIn("senha_cifrada", row)
+        self.assertNotIn("secret", row)
+        self.assertNotIn(secret_plain, json.dumps(meta))
+
+        # 2. Sem chave -> Fail-Closed (503)
+        with patch("src.crypto_utils.decrypt_value", return_value=""):
+            st_fail, _, _ = call_asgi("POST", f"/api/v1/senhas/{row['id']}/reveal", headers=auth)
+            self.assertEqual(st_fail, 503)
+
+        # 3. Com descriptografia válida -> 200 + Cache-Control: no-store
+        with patch("src.crypto_utils.decrypt_value", side_effect=lambda v: Fernet(key.encode("ascii")).decrypt(v.encode("ascii")).decode("utf-8")):
+            st_rev, rev_headers, rev_data = call_asgi("POST", f"/api/v1/senhas/{row['id']}/reveal", headers=auth)
+            self.assertEqual(st_rev, 200)
+            self.assertEqual(rev_data["secret"], secret_plain)
+            self.assertIn("no-store", rev_headers.get("cache-control", ""))
+
+        # 4. ID inexistente -> 404
+        st_404, _, _ = call_asgi("POST", "/api/v1/senhas/99999/reveal", headers=auth)
+        self.assertEqual(st_404, 404)
 
 
 if __name__ == "__main__":

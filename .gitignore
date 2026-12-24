@@ -118,3 +118,6 @@ Dockerfile-MP-RedHat
 # Arquivos de calendário gerados dinamicamente
 *.ics
 calendario.ics
+
+# Bibliotecas JS externas do PWA (baixadas via 00-iniciar.sh)
+web/vendor/

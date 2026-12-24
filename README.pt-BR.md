@@ -228,7 +228,7 @@ automacao-chamados-sti/
 │   ├── tag_classifier.py             # Pipeline de IA: spaCy batch, LinearSVC campeão e --tune (GridSearchCV)
 │   ├── terminal.py                   # Formatação ANSI e saída bufferless no console
 │   │
-│   ├── api/                          # API REST ASGI isolada (Starlette + Uvicorn + Pydantic v2)
+│   ├── api/                          # API REST ASGI isolada (FastAPI + Uvicorn + Pydantic v2) + shell PWA (`web/`)
 │   │   ├── app.py                    # Rotas /health, /openapi.json, /docs e /api/v1/*
 │   │   ├── security.py               # Autenticação Fail-Closed (X-API-Key/Bearer) e Rate Limiter
 │   │   ├── schemas.py                # Modelos Pydantic v2 para leitura e mutação
@@ -413,6 +413,7 @@ Para guias detalhados, especificações de engenharia e manuais passo a passo, e
 - [Segurança, Criptografia e Cofre de Credenciais](Docs/arquitetura/seguranca_criptografia_e_cofre.pt-BR.md)
 - [Automação Remota, PowerShell e Integração SCCM/WMI](Docs/arquitetura/automacao_remota_powershell_e_wmi.pt-BR.md)
 - [API REST de Integração (`src/api/`)](Docs/arquitetura/api_rest_integracao.pt-BR.md)
+- [Plano de Migração: FastAPI + PWA Offline (Vanilla JS)](Docs/arquitetura/plano_migracao_fastapi_pwa.pt-BR.md)
 
 ### 📖 Guias Operacionais (`Docs/guias/`)
 - [Instalação, Deploy Docker e WSL → WSL](Docs/guias/instalacao_e_deploy_docker.pt-BR.md)

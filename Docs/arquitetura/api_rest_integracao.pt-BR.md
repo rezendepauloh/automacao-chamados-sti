@@ -20,7 +20,7 @@ A **API REST da Bancada STI** foi projetada para permitir comunicação aberta, 
 ## 🏗️ 1. Arquitetura e Isolamento
 
 - **Container dedicado (`bancada_api_server`):** Executa em processo e container separados do `bancada_streamlit_app`, garantindo que falhas ou picos de carga no Streamlit não derrubem a API e vice-versa.
-- **Stack:** Starlette (ASGI) + Uvicorn + Pydantic v2.
+- **Stack:** FastAPI (ASGI) + Uvicorn + Pydantic v2 (OpenAPI 3.0.3 automático; `src/api/openapi.py` mantido como legado até limpeza final).
 - **Hardening de Banco:** O PostgreSQL opera com `max_connections=100`, `statement_timeout=15000` (15s), `idle_in_transaction_session_timeout=30000` (30s) e `lock_timeout=5000` (5s).
 
 ---
@@ -55,3 +55,8 @@ A **API REST da Bancada STI** foi projetada para permitir comunicação aberta, 
   - `POST /api/v1/cron/{task_id}/trigger` (define `run_requested = 1`)
   - `PATCH /api/v1/cron/{task_id}` (ativa/desativa ou ajusta agendamento)
 - **Infraestrutura e Catálogos:** `GET /api/v1/oxe`, `GET /api/v1/impressoras`, `GET /api/v1/ramais`, `GET /api/v1/unidades`, `GET /api/v1/sccm`.
+- **Escalas, Conhecimento e Operações:** `GET /api/v1/plantoes`, `GET /api/v1/ferias`, `GET /api/v1/viagens`, `GET /api/v1/eventos`, `GET /api/v1/faqs`, `GET /api/v1/doacoes`, `GET /api/v1/garantia`, `GET /api/v1/notificacoes`.
+- **Cofre Criptografado (Fail-Closed, sem cache):**
+  - `GET /api/v1/senhas` (apenas metadados — nunca retorna `senha_cifrada` nem texto puro)
+  - `POST /api/v1/senhas/{item_id}/reveal` (descriptografia Fernet sob demanda com `Cache-Control: no-store`)
+- **Shell PWA Offline-First (`web/`):** `GET /` (`StaticFiles`), `GET /sw.js` (`Service-Worker-Allowed: /`, `Cache-Control: no-cache`), `GET /manifest.webmanifest`.

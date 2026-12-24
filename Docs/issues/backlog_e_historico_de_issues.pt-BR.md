@@ -11,7 +11,7 @@
 ## 🏆 1. Histórico de Melhorias e Entregas Recentes
 
 ### 🚀 Marco: Governança Docs-as-Code, API REST, FAQs Markdown & OXE (Dez/2026)
-- [x] **API REST Isolada (`src/api/`):** Serviço ASGI Starlette + Uvicorn + Pydantic v2 em container dedicado (`bancada_api_server:8510`) com autenticação *fail-closed*, rate limiting por IP e OpenAPI/Swagger (`/docs`).
+- [x] **API REST Isolada (`src/api/`):** Serviço ASGI FastAPI + Uvicorn + Pydantic v2 em container dedicado (`bancada_api_server:8510`) com autenticação *fail-closed*, rate limiting por IP, OpenAPI 3.0.3/Swagger (`/docs`) automático e protótipo coexistente PWA Offline-First em Vanilla JS (`web/` — Fases 0–4 na branch `feat/fastapi-pwa-migration`, acompanhado na [Issue #3](https://github.com/rezendepauloh/automacao-chamados-sti/issues/3)).
 - [x] **Migração Inicial & Deploy Contínuo WSL → WSL:** Scripts [`util/deploy/migrar_para_producao.sh`](../../util/deploy/migrar_para_producao.sh), `./00-iniciar.sh --deploy` e [`util/rede_firewall/configurar_portproxy_firewall.ps1`](../../util/rede_firewall/configurar_portproxy_firewall.ps1).
 - [x] **Manuais em Markdown & Exportação HTML Standalone (`src/services/faq_markdown.py`):** Integração com a biblioteca SharePoint `Manuais Markdown`, deduplicação, resolução de mídias/callouts e exportação autocontida em `.html`.
 - [x] **Central Telefônica OXE — Ramais Disponíveis & Ranges Oficiais (`src/tabs/central_telefonica.py`):** Detecção automática de lacunas numéricas, faixa personalizada e subaba **Ranges Oficiais por Unidade** cruzada em tempo real.

@@ -61,6 +61,7 @@ Docs/
 - **Políticas de criptografia e fallback seguro de senhas:** [Segurança & Cofre de Credenciais](arquitetura/seguranca_criptografia_e_cofre.pt-BR.md)
 - **Integração do protocolo remoto e scripts PowerShell:** [Automação Remota PowerShell & WMI](arquitetura/automacao_remota_powershell_e_wmi.pt-BR.md)
 - **API REST de integração (AmbientesHub / RedHat):** [API REST de Integração](arquitetura/api_rest_integracao.pt-BR.md)
+- **Estudo de migração para FastAPI + PWA Offline (Vanilla JS):** [Análise de Viabilidade e Plano de Migração](arquitetura/plano_migracao_fastapi_pwa.pt-BR.md)
 
 ### 3. Instalação, Infraestrutura & Qualidade
 - **Como rodar a suíte de testes e a barreira Docs as Code:** [Manual de Testes Automatizados](testes/suite_de_testes_automatizados.pt-BR.md)

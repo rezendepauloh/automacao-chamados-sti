@@ -1,25 +1,24 @@
 # -*- coding: utf-8 -*-
 """
-Aplicação ASGI (Starlette) da API REST do Sistema Bancada STI.
+Aplicação ASGI (FastAPI) da API REST do Sistema Bancada STI.
 Projetada para execução isolada do Streamlit (container separado ou worker dedicado),
-com autenticação Fail-Closed, Rate Limiting e validação Pydantic v2.
+com autenticação Fail-Closed, Rate Limiting, validação Pydantic v2 e OpenAPI automático.
 """
 
-import json
 import logging
 import os
-from typing import List
+from pathlib import Path
+from typing import List, Optional
 
-from pydantic import ValidationError
-from starlette.applications import Starlette
-from starlette.middleware import Middleware
+from fastapi import APIRouter, FastAPI, Query, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.openapi.docs import get_swagger_ui_html
+from fastapi.openapi.utils import get_openapi
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.middleware.cors import CORSMiddleware
-from starlette.requests import Request
-from starlette.responses import HTMLResponse, JSONResponse
-from starlette.routing import Route
 
-from src.api.openapi import SWAGGER_HTML, build_openapi_spec
+from src.api import service
 from src.api.schemas import (
     ChamadoUpdatePayload,
     ComentarioCreatePayload,
@@ -27,36 +26,35 @@ from src.api.schemas import (
     CronUpdatePayload,
 )
 from src.api.security import SlidingWindowRateLimiter, verify_api_key_headers
-from src.api import service
 
 logger = logging.getLogger(__name__)
 
 rate_limiter = SlidingWindowRateLimiter()
+
+_PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+_VERSION_FILE = _PROJECT_ROOT / "VERSION"
+_WEB_DIR = _PROJECT_ROOT / "web"
+
+
+def _read_app_version() -> str:
+    try:
+        return _VERSION_FILE.read_text(encoding="utf-8").strip() or "1.0.0"
+    except OSError:
+        return "1.0.0"
 
 
 def _is_docs_enabled() -> bool:
     return os.getenv("BANCADA_API_DOCS_ENABLED", "true").strip().lower() in ("1", "true", "yes", "sim")
 
 
-def _parse_localidades_query(request: Request) -> List[str]:
-    vals = request.query_params.getlist("localidades")
+def _parse_localidades_list(raw_values: Optional[List[str]]) -> List[str]:
     result: List[str] = []
-    for raw in vals:
+    for raw in raw_values or []:
         for part in str(raw).split(","):
             clean = part.strip()
             if clean:
                 result.append(clean)
     return result
-
-
-async def _parse_json_body(request: Request) -> dict:
-    try:
-        data = await request.json()
-        if not isinstance(data, dict):
-            raise ValueError("O corpo JSON deve ser um objeto.")
-        return data
-    except json.JSONDecodeError as exc:
-        raise ValueError(f"JSON inválido: {exc.msg}") from exc
 
 
 class SecurityAndRateLimitMiddleware(BaseHTTPMiddleware):
@@ -66,7 +64,7 @@ class SecurityAndRateLimitMiddleware(BaseHTTPMiddleware):
         path = request.url.path
         client_ip = request.client.host if request.client else "unknown"
 
-        # Rate limiting aplicado em todas as rotas de API
+        # Rate limiting e autenticação aplicados em todas as rotas de API
         if path.startswith("/api/"):
             allowed, remaining, retry_after = rate_limiter.is_allowed(client_ip)
             if not allowed:
@@ -87,215 +85,205 @@ class SecurityAndRateLimitMiddleware(BaseHTTPMiddleware):
         return response
 
 
-async def health_endpoint(request: Request):
+async def health_endpoint():
     status = service.get_health_status()
     http_code = 200 if status["db_ok"] else 503
     return JSONResponse(status, status_code=http_code)
 
 
-async def openapi_endpoint(request: Request):
-    if not _is_docs_enabled():
-        return JSONResponse({"detail": "Documentação desabilitada."}, status_code=404)
-    return JSONResponse(build_openapi_spec())
+async def info_endpoint():
+    return {
+        "service": "bancada-api",
+        "version": _read_app_version(),
+        "db_type": os.getenv("DB_TYPE", "sqlite").lower(),
+        "endpoints": [
+            "/health",
+            "/api/v1/chamados",
+            "/api/v1/chamados/{id}",
+            "/api/v1/chamados/{id}/comentarios",
+            "/api/v1/chamados/comentarios/batch",
+            "/api/v1/cron",
+            "/api/v1/cron/{task_id}/trigger",
+            "/api/v1/cron/{task_id}",
+            "/api/v1/oxe",
+            "/api/v1/impressoras",
+            "/api/v1/ramais",
+            "/api/v1/unidades",
+            "/api/v1/sccm",
+        ],
+    }
 
 
-async def docs_endpoint(request: Request):
-    if not _is_docs_enabled():
-        return JSONResponse({"detail": "Documentação desabilitada."}, status_code=404)
-    return HTMLResponse(SWAGGER_HTML)
+def _build_chamados_router() -> APIRouter:
+    router = APIRouter(prefix="/api/v1/chamados", tags=["Chamados"])
 
+    @router.get("")
+    async def chamados_list_endpoint(
+        search: Optional[str] = None,
+        base: Optional[str] = None,
+        status: str = "Aberto",
+        tag: Optional[str] = None,
+        localidades: Optional[List[str]] = Query(default=None),
+        limit: int = Query(default=150, ge=1, le=2000),
+        offset: int = Query(default=0, ge=0),
+    ):
+        return service.query_chamados(
+            search=search,
+            base_filter=base,
+            status_filter=status,
+            tag_filter=tag,
+            localidades_filter=_parse_localidades_list(localidades),
+            limit=limit,
+            offset=offset,
+        )
 
-async def info_endpoint(request: Request):
-    return JSONResponse(
-        {
-            "service": "bancada-api",
-            "version": "1.0.0",
-            "db_type": os.getenv("DB_TYPE", "sqlite").lower(),
-            "endpoints": [
-                "/health",
-                "/api/v1/chamados",
-                "/api/v1/chamados/{id}",
-                "/api/v1/chamados/{id}/comentarios",
-                "/api/v1/chamados/comentarios/batch",
-                "/api/v1/cron",
-                "/api/v1/cron/{task_id}/trigger",
-                "/api/v1/cron/{task_id}",
-                "/api/v1/oxe",
-                "/api/v1/impressoras",
-                "/api/v1/ramais",
-                "/api/v1/unidades",
-                "/api/v1/sccm",
-            ],
+    @router.get("/localidades")
+    async def chamados_localidades_endpoint():
+        return {"localidades": service.get_distinct_localidades()}
+
+    @router.get("/filters")
+    async def chamados_filters_endpoint(
+        search: Optional[str] = None,
+        base: Optional[str] = None,
+        status: str = "Aberto",
+        tag: Optional[str] = None,
+        localidades: Optional[List[str]] = Query(default=None),
+    ):
+        return service.get_chamados_filters(
+            search=search,
+            base_filter=base,
+            status_filter=status,
+            tag_filter=tag,
+            localidades_filter=_parse_localidades_list(localidades),
+        )
+
+    @router.post("/comentarios/batch")
+    async def chamados_comentarios_batch_endpoint(payload: ComentariosBatchPayload):
+        return {"comentarios": service.get_comentarios_batch(payload.chamado_ids)}
+
+    @router.get("/{chamado_id}")
+    async def chamado_detail_endpoint(chamado_id: str):
+        chamado = service.get_chamado_by_id(chamado_id)
+        if not chamado:
+            return JSONResponse({"detail": f"Chamado #{chamado_id} não encontrado."}, status_code=404)
+        comentarios = service.get_comentarios_chamado(chamado_id)
+        return {"chamado": chamado, "comentarios": comentarios}
+
+    @router.patch("/{chamado_id}")
+    @router.put("/{chamado_id}")
+    async def chamado_update_endpoint(chamado_id: str, payload: ChamadoUpdatePayload):
+        updated = service.update_chamado(chamado_id, payload)
+        if not updated:
+            return JSONResponse({"detail": f"Chamado #{chamado_id} não encontrado."}, status_code=404)
+        return {
+            "success": True,
+            "message": f"Chamado #{chamado_id} atualizado com sucesso.",
+            "chamado": updated,
         }
-    )
+
+    @router.get("/{chamado_id}/comentarios")
+    async def chamado_comentarios_get_endpoint(chamado_id: str):
+        return {"chamado_id": chamado_id, "comentarios": service.get_comentarios_chamado(chamado_id)}
+
+    @router.post("/{chamado_id}/comentarios", status_code=201)
+    async def chamado_comentarios_post_endpoint(chamado_id: str, payload: ComentarioCreatePayload):
+        created = service.add_comentario_chamado(chamado_id, payload)
+        if not created:
+            return JSONResponse({"detail": f"Chamado #{chamado_id} não encontrado."}, status_code=404)
+        return {"success": True, "comentario": created}
+
+    return router
 
 
-async def chamados_list_endpoint(request: Request):
-    qp = request.query_params
-    try:
-        limit = int(qp.get("limit", "150"))
-        offset = int(qp.get("offset", "0"))
-    except ValueError:
-        return JSONResponse({"detail": "Parâmetros 'limit' e 'offset' devem ser numéricos."}, status_code=422)
+def _build_cron_router() -> APIRouter:
+    router = APIRouter(prefix="/api/v1/cron", tags=["Cron Daemon"])
 
-    data = service.query_chamados(
-        search=qp.get("search"),
-        base_filter=qp.get("base"),
-        status_filter=qp.get("status", "Aberto"),
-        tag_filter=qp.get("tag"),
-        localidades_filter=_parse_localidades_query(request),
-        limit=limit,
-        offset=offset,
-    )
-    return JSONResponse(data)
+    @router.get("")
+    async def cron_list_endpoint():
+        return service.query_cron_data()
 
+    @router.post("/{task_id}/trigger")
+    async def cron_trigger_endpoint(task_id: str):
+        ok, msg, code = service.trigger_cron_task(task_id)
+        return JSONResponse({"success": ok, "task_id": task_id, "message": msg}, status_code=code)
 
-async def chamados_localidades_endpoint(request: Request):
-    locs = service.get_distinct_localidades()
-    return JSONResponse({"localidades": locs})
+    @router.patch("/{task_id}")
+    async def cron_update_endpoint(task_id: str, payload: CronUpdatePayload):
+        ok, msg, code = service.update_cron_task(task_id, payload)
+        return JSONResponse({"success": ok, "task_id": task_id, "message": msg}, status_code=code)
+
+    return router
 
 
-async def chamados_filters_endpoint(request: Request):
-    qp = request.query_params
-    data = service.get_chamados_filters(
-        search=qp.get("search"),
-        base_filter=qp.get("base"),
-        status_filter=qp.get("status", "Aberto"),
-        tag_filter=qp.get("tag"),
-        localidades_filter=_parse_localidades_query(request),
-    )
-    return JSONResponse(data)
+def _build_infra_router() -> APIRouter:
+    router = APIRouter(prefix="/api/v1", tags=["Infraestrutura e Catálogos"])
 
+    @router.get("/oxe")
+    async def oxe_list_endpoint(search: Optional[str] = None, limit: int = Query(default=2000, ge=1, le=20000)):
+        return service.query_oxe_ramais(search=search, limit=limit)
 
-async def chamado_detail_endpoint(request: Request):
-    cid = request.path_params["chamado_id"]
-    chamado = service.get_chamado_by_id(cid)
-    if not chamado:
-        return JSONResponse({"detail": f"Chamado #{cid} não encontrado."}, status_code=404)
-    comentarios = service.get_comentarios_chamado(cid)
-    return JSONResponse({"chamado": chamado, "comentarios": comentarios})
+    @router.get("/impressoras")
+    async def impressoras_list_endpoint(search: Optional[str] = None):
+        return service.query_impressoras(search=search)
 
+    @router.get("/ramais")
+    async def ramais_list_endpoint(search: Optional[str] = None, limit: int = Query(default=500, ge=1, le=10000)):
+        return service.query_ramais_mpms(search=search, limit=limit)
 
-async def chamado_update_endpoint(request: Request):
-    cid = request.path_params["chamado_id"]
-    try:
-        raw = await _parse_json_body(request)
-        payload = ChamadoUpdatePayload.model_validate(raw)
-    except ValueError as exc:
-        return JSONResponse({"detail": str(exc)}, status_code=422)
-    except ValidationError as exc:
-        return JSONResponse({"detail": exc.errors()}, status_code=422)
+    @router.get("/unidades")
+    async def unidades_list_endpoint(search: Optional[str] = None, limit: int = Query(default=500, ge=1, le=10000)):
+        return service.query_unidades_mpms(search=search, limit=limit)
 
-    updated = service.update_chamado(cid, payload)
-    if not updated:
-        return JSONResponse({"detail": f"Chamado #{cid} não encontrado."}, status_code=404)
-    return JSONResponse({"success": True, "message": f"Chamado #{cid} atualizado com sucesso.", "chamado": updated})
+    @router.get("/sccm")
+    async def sccm_list_endpoint(search: Optional[str] = None, limit: int = Query(default=200, ge=1, le=10000)):
+        return service.query_sccm_devices(search=search, limit=limit)
 
+    @router.get("/plantoes")
+    async def plantoes_list_endpoint(limit: int = Query(default=500, ge=1, le=5000)):
+        return service.query_plantoes(limit=limit)
 
-async def chamado_comentarios_get_endpoint(request: Request):
-    cid = request.path_params["chamado_id"]
-    items = service.get_comentarios_chamado(cid)
-    return JSONResponse({"chamado_id": cid, "comentarios": items})
+    @router.get("/ferias")
+    async def ferias_list_endpoint(limit: int = Query(default=500, ge=1, le=5000)):
+        return service.query_ferias(limit=limit)
 
+    @router.get("/viagens")
+    async def viagens_list_endpoint(limit: int = Query(default=500, ge=1, le=5000)):
+        return service.query_viagens(limit=limit)
 
-async def chamado_comentarios_post_endpoint(request: Request):
-    cid = request.path_params["chamado_id"]
-    try:
-        raw = await _parse_json_body(request)
-        payload = ComentarioCreatePayload.model_validate(raw)
-    except ValueError as exc:
-        return JSONResponse({"detail": str(exc)}, status_code=422)
-    except ValidationError as exc:
-        return JSONResponse({"detail": exc.errors()}, status_code=422)
+    @router.get("/eventos")
+    async def eventos_list_endpoint(limit: int = Query(default=500, ge=1, le=5000)):
+        return service.query_eventos(limit=limit)
 
-    created = service.add_comentario_chamado(cid, payload)
-    if not created:
-        return JSONResponse({"detail": f"Chamado #{cid} não encontrado."}, status_code=404)
-    return JSONResponse({"success": True, "comentario": created}, status_code=201)
+    @router.get("/faqs")
+    async def faqs_list_endpoint(search: Optional[str] = None, limit: int = Query(default=200, ge=1, le=1000)):
+        return service.query_faqs(search=search, limit=limit)
 
+    @router.get("/doacoes")
+    async def doacoes_list_endpoint(limit: int = Query(default=500, ge=1, le=5000)):
+        return service.query_doacoes(limit=limit)
 
-async def chamados_comentarios_batch_endpoint(request: Request):
-    try:
-        raw = await _parse_json_body(request)
-        payload = ComentariosBatchPayload.model_validate(raw)
-    except ValueError as exc:
-        return JSONResponse({"detail": str(exc)}, status_code=422)
-    except ValidationError as exc:
-        return JSONResponse({"detail": exc.errors()}, status_code=422)
+    @router.get("/garantia")
+    async def garantia_list_endpoint(limit: int = Query(default=500, ge=1, le=5000)):
+        return service.query_garantia(limit=limit)
 
-    data = service.get_comentarios_batch(payload.chamado_ids)
-    return JSONResponse({"comentarios": data})
+    @router.get("/notificacoes")
+    async def notificacoes_list_endpoint(limit: int = Query(default=200, ge=1, le=2000)):
+        return service.query_notificacoes(limit=limit)
 
+    @router.get("/senhas")
+    async def senhas_metadata_endpoint(search: Optional[str] = None, limit: int = Query(default=200, ge=1, le=1000)):
+        return service.query_senhas_metadata(search=search, limit=limit)
 
-async def cron_list_endpoint(request: Request):
-    data = service.query_cron_data()
-    return JSONResponse(data)
+    @router.post("/senhas/{item_id}/reveal")
+    async def senhas_reveal_endpoint(item_id: int):
+        ok, payload, status_code = service.reveal_senha_by_id(item_id)
+        return JSONResponse(
+            payload,
+            status_code=status_code,
+            headers={"Cache-Control": "no-store, no-cache, must-revalidate", "Pragma": "no-cache"},
+        )
 
-
-async def cron_trigger_endpoint(request: Request):
-    task_id = request.path_params["task_id"]
-    ok, msg, code = service.trigger_cron_task(task_id)
-    return JSONResponse({"success": ok, "task_id": task_id, "message": msg}, status_code=code)
-
-
-async def cron_update_endpoint(request: Request):
-    task_id = request.path_params["task_id"]
-    try:
-        raw = await _parse_json_body(request)
-        payload = CronUpdatePayload.model_validate(raw)
-    except ValueError as exc:
-        return JSONResponse({"detail": str(exc)}, status_code=422)
-    except ValidationError as exc:
-        return JSONResponse({"detail": exc.errors()}, status_code=422)
-
-    ok, msg, code = service.update_cron_task(task_id, payload)
-    return JSONResponse({"success": ok, "task_id": task_id, "message": msg}, status_code=code)
-
-
-async def oxe_list_endpoint(request: Request):
-    qp = request.query_params
-    try:
-        limit = int(qp.get("limit", "2000"))
-    except ValueError:
-        return JSONResponse({"detail": "Parâmetro 'limit' deve ser numérico."}, status_code=422)
-    data = service.query_oxe_ramais(search=qp.get("search"), limit=limit)
-    return JSONResponse(data)
-
-
-async def impressoras_list_endpoint(request: Request):
-    qp = request.query_params
-    data = service.query_impressoras(search=qp.get("search"))
-    return JSONResponse(data)
-
-
-async def ramais_list_endpoint(request: Request):
-    qp = request.query_params
-    try:
-        limit = int(qp.get("limit", "500"))
-    except ValueError:
-        return JSONResponse({"detail": "Parâmetro 'limit' deve ser numérico."}, status_code=422)
-    data = service.query_ramais_mpms(search=qp.get("search"), limit=limit)
-    return JSONResponse(data)
-
-
-async def unidades_list_endpoint(request: Request):
-    qp = request.query_params
-    try:
-        limit = int(qp.get("limit", "500"))
-    except ValueError:
-        return JSONResponse({"detail": "Parâmetro 'limit' deve ser numérico."}, status_code=422)
-    data = service.query_unidades_mpms(search=qp.get("search"), limit=limit)
-    return JSONResponse(data)
-
-
-async def sccm_list_endpoint(request: Request):
-    qp = request.query_params
-    try:
-        limit = int(qp.get("limit", "200"))
-    except ValueError:
-        return JSONResponse({"detail": "Parâmetro 'limit' deve ser numérico."}, status_code=422)
-    data = service.query_sccm_devices(search=qp.get("search"), limit=limit)
-    return JSONResponse(data)
+    return router
 
 
 async def global_exception_handler(request: Request, exc: Exception):
@@ -306,52 +294,104 @@ async def global_exception_handler(request: Request, exc: Exception):
     )
 
 
-def create_app() -> Starlette:
-    routes = [
-        Route("/health", health_endpoint, methods=["GET"]),
-        Route("/openapi.json", openapi_endpoint, methods=["GET"]),
-        Route("/docs", docs_endpoint, methods=["GET"]),
-        Route("/api/v1/info", info_endpoint, methods=["GET"]),
-        Route("/api/v1/chamados", chamados_list_endpoint, methods=["GET"]),
-        Route("/api/v1/chamados/localidades", chamados_localidades_endpoint, methods=["GET"]),
-        Route("/api/v1/chamados/filters", chamados_filters_endpoint, methods=["GET"]),
-        Route("/api/v1/chamados/comentarios/batch", chamados_comentarios_batch_endpoint, methods=["POST"]),
-        Route("/api/v1/chamados/{chamado_id}", chamado_detail_endpoint, methods=["GET"]),
-        Route("/api/v1/chamados/{chamado_id}", chamado_update_endpoint, methods=["PATCH", "PUT"]),
-        Route("/api/v1/chamados/{chamado_id}/comentarios", chamado_comentarios_get_endpoint, methods=["GET"]),
-        Route("/api/v1/chamados/{chamado_id}/comentarios", chamado_comentarios_post_endpoint, methods=["POST"]),
-        Route("/api/v1/cron", cron_list_endpoint, methods=["GET"]),
-        Route("/api/v1/cron/{task_id}/trigger", cron_trigger_endpoint, methods=["POST"]),
-        Route("/api/v1/cron/{task_id}", cron_update_endpoint, methods=["PATCH"]),
-        Route("/api/v1/oxe", oxe_list_endpoint, methods=["GET"]),
-        Route("/api/v1/impressoras", impressoras_list_endpoint, methods=["GET"]),
-        Route("/api/v1/ramais", ramais_list_endpoint, methods=["GET"]),
-        Route("/api/v1/unidades", unidades_list_endpoint, methods=["GET"]),
-        Route("/api/v1/sccm", sccm_list_endpoint, methods=["GET"]),
-    ]
+def create_app() -> FastAPI:
+    app_version = _read_app_version()
+    application = FastAPI(
+        title="Bancada STI — API REST de Integração",
+        description=(
+            "API REST isolada do Sistema Bancada STI (MPMS) com autenticação Fail-Closed "
+            "(X-API-Key ou Authorization: Bearer), Rate Limiting e validação Pydantic v2."
+        ),
+        version=app_version,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        debug=False,
+    )
+    application.openapi_version = "3.0.3"
 
-    middleware = [Middleware(SecurityAndRateLimitMiddleware)]
+    def custom_openapi():
+        if application.openapi_schema:
+            return application.openapi_schema
+        schema = get_openapi(
+            title=application.title,
+            version=application.version,
+            openapi_version=application.openapi_version,
+            description=application.description,
+            routes=application.routes,
+        )
+        components = schema.setdefault("components", {})
+        security_schemes = components.setdefault("securitySchemes", {})
+        security_schemes["ApiKeyAuth"] = {"type": "apiKey", "in": "header", "name": "X-API-Key"}
+        security_schemes["BearerAuth"] = {"type": "http", "scheme": "bearer"}
+        for path, path_item in schema.get("paths", {}).items():
+            if path.startswith("/api/"):
+                for operation in path_item.values():
+                    if isinstance(operation, dict):
+                        operation.setdefault("security", [{"ApiKeyAuth": []}, {"BearerAuth": []}])
+        application.openapi_schema = schema
+        return application.openapi_schema
+
+    application.openapi = custom_openapi
+
+    application.add_middleware(SecurityAndRateLimitMiddleware)
     cors_origins = [
         o.strip()
         for o in os.getenv("BANCADA_API_CORS_ORIGINS", "").split(",")
         if o.strip()
     ]
     if cors_origins:
-        middleware.append(
-            Middleware(
-                CORSMiddleware,
-                allow_origins=cors_origins,
-                allow_methods=["GET", "POST", "PUT", "PATCH", "OPTIONS"],
-                allow_headers=["X-API-Key", "Authorization", "Content-Type"],
-            )
+        application.add_middleware(
+            CORSMiddleware,
+            allow_origins=cors_origins,
+            allow_methods=["GET", "POST", "PUT", "PATCH", "OPTIONS"],
+            allow_headers=["X-API-Key", "Authorization", "Content-Type"],
         )
 
-    return Starlette(
-        debug=False,
-        routes=routes,
-        middleware=middleware,
-        exception_handlers={Exception: global_exception_handler},
-    )
+    application.add_exception_handler(Exception, global_exception_handler)
+
+    application.add_api_route("/health", health_endpoint, methods=["GET"], tags=["Sistema"])
+
+    @application.get("/openapi.json", include_in_schema=False)
+    async def openapi_endpoint():
+        if not _is_docs_enabled():
+            return JSONResponse({"detail": "Documentação desabilitada."}, status_code=404)
+        return JSONResponse(application.openapi())
+
+    @application.get("/docs", include_in_schema=False)
+    async def docs_endpoint():
+        if not _is_docs_enabled():
+            return JSONResponse({"detail": "Documentação desabilitada."}, status_code=404)
+        return get_swagger_ui_html(
+            openapi_url="/openapi.json",
+            title=f"{application.title} — Swagger UI",
+        )
+
+    application.add_api_route("/api/v1/info", info_endpoint, methods=["GET"], tags=["Sistema"])
+    application.include_router(_build_chamados_router())
+    application.include_router(_build_cron_router())
+    application.include_router(_build_infra_router())
+
+    # PWA Offline-First (Shell estático em web/)
+    if _WEB_DIR.is_dir():
+        sw_path = _WEB_DIR / "sw.js"
+
+        @application.get("/sw.js", include_in_schema=False)
+        async def service_worker_endpoint():
+            if not sw_path.is_file():
+                return JSONResponse({"detail": "Service Worker não encontrado."}, status_code=404)
+            return FileResponse(
+                sw_path,
+                media_type="application/javascript",
+                headers={
+                    "Service-Worker-Allowed": "/",
+                    "Cache-Control": "no-cache",
+                },
+            )
+
+        application.mount("/", StaticFiles(directory=str(_WEB_DIR), html=True), name="pwa_web")
+
+    return application
 
 
 app = create_app()

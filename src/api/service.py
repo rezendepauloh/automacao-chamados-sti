@@ -884,3 +884,219 @@ def query_sccm_devices(search: Optional[str] = None, limit: int = 200) -> Dict[s
                 }
             )
     return {"items": items, "count": len(items)}
+
+
+def _fetch_table_rows(table_name: str, limit: int = 500) -> List[Dict[str, Any]]:
+    """Consulta segura de leitura para tabelas de escalas/agenda já validadas por whitelist."""
+    allowed_tables = {
+        "plantoes_matutino",
+        "plantoes_semanal",
+        "ferias_bancada",
+        "viagens",
+        "eventos_manuais",
+        "equipamentos_doados",
+        "entregas_dmp",
+        "garantia_contratos",
+        "garantia_chamados",
+        "garantia_agendamentos",
+        "notificacoes",
+    }
+    if table_name not in allowed_tables:
+        return []
+    safe_limit = max(1, min(int(limit), 5000))
+    try:
+        with _db_cursor() as (_, cursor):
+            cursor.execute(f"SELECT * FROM {table_name} LIMIT ?", (safe_limit,))
+            cols = [desc[0] for desc in cursor.description] if cursor.description else []
+            return [
+                {col: _clean_str(val) if val is not None else "" for col, val in zip(cols, row)}
+                for row in cursor.fetchall()
+            ]
+    except Exception as exc:
+        logger.warning(f"Falha ao consultar tabela '{table_name}' na API: {exc}")
+        return []
+
+
+def query_plantoes(limit: int = 500) -> Dict[str, Any]:
+    """Retorna escalas de plantão matutino e semanal."""
+    matutino = _fetch_table_rows("plantoes_matutino", limit=limit)
+    semanal = _fetch_table_rows("plantoes_semanal", limit=limit)
+    return {
+        "count": len(matutino) + len(semanal),
+        "matutino": matutino,
+        "semanal": semanal,
+    }
+
+
+def query_ferias(limit: int = 500) -> Dict[str, Any]:
+    """Retorna registros de férias da bancada."""
+    items = _fetch_table_rows("ferias_bancada", limit=limit)
+    return {"count": len(items), "items": items}
+
+
+def query_viagens(limit: int = 500) -> Dict[str, Any]:
+    """Retorna registros de viagens."""
+    items = _fetch_table_rows("viagens", limit=limit)
+    return {"count": len(items), "items": items}
+
+
+def query_eventos(limit: int = 500) -> Dict[str, Any]:
+    """Retorna eventos manuais do calendário unificado."""
+    items = _fetch_table_rows("eventos_manuais", limit=limit)
+    return {"count": len(items), "items": items}
+
+
+def query_faqs(search: Optional[str] = None, limit: int = 200) -> Dict[str, Any]:
+    """Lista FAQs/manuais Markdown locais (quando presentes em uploads/) para cache offline."""
+    from pathlib import Path
+
+    safe_limit = max(1, min(int(limit), 1000))
+    q = (search or "").strip().lower()
+    uploads_dir = Path(__file__).resolve().parent.parent.parent / "uploads"
+    items: List[Dict[str, str]] = []
+    if uploads_dir.is_dir():
+        for md_file in sorted(uploads_dir.rglob("*.md")):
+            try:
+                content = md_file.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+            title = md_file.stem.replace("_", " ").replace("-", " ").title()
+            for line in content.splitlines():
+                stripped = line.strip()
+                if stripped.startswith("# "):
+                    title = stripped[2:].strip()
+                    break
+            rel = str(md_file.relative_to(uploads_dir))
+            if q and q not in title.lower() and q not in rel.lower() and q not in content.lower():
+                continue
+            items.append(
+                {
+                    "id": rel,
+                    "title": title,
+                    "path": rel,
+                    "preview": content[:300].strip(),
+                    "content": content,
+                }
+            )
+            if len(items) >= safe_limit:
+                break
+    return {"count": len(items), "items": items}
+
+
+def query_doacoes(limit: int = 500) -> Dict[str, Any]:
+    """Retorna registros de equipamentos doados/redistribuídos e entregas DMP."""
+    equipamentos = _fetch_table_rows("equipamentos_doados", limit=limit)
+    entregas = _fetch_table_rows("entregas_dmp", limit=limit)
+    return {
+        "count": len(equipamentos) + len(entregas),
+        "equipamentos": equipamentos,
+        "entregas_dmp": entregas,
+    }
+
+
+def query_garantia(limit: int = 500) -> Dict[str, Any]:
+    """Retorna contratos, chamados e agendamentos de garantia de hardware."""
+    contratos = _fetch_table_rows("garantia_contratos", limit=limit)
+    chamados = _fetch_table_rows("garantia_chamados", limit=limit)
+    agendamentos = _fetch_table_rows("garantia_agendamentos", limit=limit)
+    return {
+        "count": len(contratos) + len(chamados) + len(agendamentos),
+        "contratos": contratos,
+        "chamados": chamados,
+        "agendamentos": agendamentos,
+    }
+
+
+def query_notificacoes(limit: int = 200) -> Dict[str, Any]:
+    """Retorna notificações recentes do sistema."""
+    items = _fetch_table_rows("notificacoes", limit=limit)
+    return {"count": len(items), "items": items}
+
+
+def query_senhas_metadata(search: Optional[str] = None, limit: int = 200) -> Dict[str, Any]:
+    """Lista apenas metadados do cofre (nunca retorna senha em texto puro nem token cifrado)."""
+    safe_limit = max(1, min(int(limit), 1000))
+    q = (search or "").strip().lower()
+    items: List[Dict[str, Any]] = []
+    try:
+        with _db_cursor() as (_, cursor):
+            if q:
+                like = f"%{q}%"
+                cursor.execute(
+                    """
+                    SELECT id, COALESCE(titulo, ''), COALESCE(categoria, ''), COALESCE(url_sistema, ''),
+                           COALESCE(usuario, ''), COALESCE(observacoes, ''), COALESCE(data_atualizacao, '')
+                    FROM senhas_cofre
+                    WHERE LOWER(COALESCE(titulo, '')) LIKE ?
+                       OR LOWER(COALESCE(categoria, '')) LIKE ?
+                       OR LOWER(COALESCE(usuario, '')) LIKE ?
+                       OR LOWER(COALESCE(url_sistema, '')) LIKE ?
+                    ORDER BY titulo ASC
+                    LIMIT ?
+                    """,
+                    (like, like, like, like, safe_limit),
+                )
+            else:
+                cursor.execute(
+                    """
+                    SELECT id, COALESCE(titulo, ''), COALESCE(categoria, ''), COALESCE(url_sistema, ''),
+                           COALESCE(usuario, ''), COALESCE(observacoes, ''), COALESCE(data_atualizacao, '')
+                    FROM senhas_cofre
+                    ORDER BY titulo ASC
+                    LIMIT ?
+                    """,
+                    (safe_limit,),
+                )
+            for r in cursor.fetchall():
+                items.append(
+                    {
+                        "id": int(r[0]),
+                        "titulo": _clean_str(r[1]),
+                        "categoria": _clean_str(r[2]),
+                        "url_sistema": _clean_str(r[3]),
+                        "usuario": _clean_str(r[4]),
+                        "observacoes": _clean_str(r[5]),
+                        "data_atualizacao": _clean_str(r[6]),
+                        "masked": "••••••••",
+                    }
+                )
+    except Exception as exc:
+        logger.warning(f"Falha ao consultar metadados de senhas_cofre na API: {exc}")
+        return {"count": 0, "items": []}
+    return {"count": len(items), "items": items}
+
+
+def reveal_senha_by_id(item_id: int) -> Tuple[bool, Dict[str, Any], int]:
+    """
+    Descriptografa sob demanda uma entrada de senhas_cofre usando Fernet (Fail-Closed).
+    Nunca armazena nem loga o valor em texto puro.
+    """
+    from src.crypto_utils import decrypt_value
+
+    try:
+        with _db_cursor() as (_, cursor):
+            cursor.execute(
+                "SELECT id, COALESCE(titulo, ''), COALESCE(senha_cifrada, '') FROM senhas_cofre WHERE id = ?",
+                (int(item_id),),
+            )
+            row = cursor.fetchone()
+    except Exception as exc:
+        logger.warning(f"Falha ao ler registro #{item_id} em senhas_cofre: {exc}")
+        return False, {"detail": "Erro ao consultar cofre de senhas."}, 503
+
+    if not row:
+        return False, {"detail": f"Credencial #{item_id} não encontrada."}, 404
+
+    encrypted = _clean_str(row[2])
+    if not encrypted:
+        return False, {"detail": "Registro sem conteúdo criptografado válido."}, 503
+
+    plaintext = decrypt_value(encrypted)
+    if not plaintext:
+        return (
+            False,
+            {"detail": "Não foi possível descriptografar esta credencial (verifique a chave mestra do servidor)."},
+            503,
+        )
+
+    return True, {"id": int(row[0]), "titulo": _clean_str(row[1]), "secret": plaintext}, 200

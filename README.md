@@ -228,7 +228,7 @@ automacao-chamados-sti/
 │   ├── tag_classifier.py             # AI pipeline: spaCy batch, champion LinearSVC, and --tune (GridSearchCV)
 │   ├── terminal.py                   # ANSI formatting and bufferless console output
 │   │
-│   ├── api/                          # Isolated ASGI REST API (Starlette + Uvicorn + Pydantic v2)
+│   ├── api/                          # Isolated ASGI REST API (FastAPI + Uvicorn + Pydantic v2) + PWA shell (`web/`)
 │   │   ├── app.py                    # /health, /openapi.json, /docs, and /api/v1/* routes
 │   │   ├── security.py               # Fail-Closed authentication (X-API-Key/Bearer) and Rate Limiter
 │   │   ├── schemas.py                # Pydantic v2 models for read and mutation operations
@@ -413,6 +413,7 @@ For detailed guides, engineering specifications, and step-by-step manuals, explo
 - [Security, Encryption, and Credentials Vault](Docs/arquitetura/seguranca_criptografia_e_cofre.md)
 - [Remote Automation, PowerShell, and SCCM/WMI Integration](Docs/arquitetura/automacao_remota_powershell_e_wmi.md)
 - [Integration REST API (`src/api/`)](Docs/arquitetura/api_rest_integracao.md)
+- [Migration Plan: FastAPI + Vanilla JS Offline PWA](Docs/arquitetura/plano_migracao_fastapi_pwa.md)
 
 ### 📖 Operational Guides (`Docs/guias/`)
 - [Installation, Docker Deployment, and WSL → WSL](Docs/guias/instalacao_e_deploy_docker.md)

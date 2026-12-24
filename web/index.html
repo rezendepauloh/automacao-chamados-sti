@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0f1117" />
+  <title>Painel de Chamados - STI (PWA)</title>
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="stylesheet" href="/css/app.css" />
+</head>
+<body>
+  <!-- Auth Gate (API Key em memória/sessionStorage — nunca gravada em IndexedDB) -->
+  <div id="auth-gate" class="auth-gate hidden" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+    <form id="auth-form" class="auth-card">
+      <div class="brand" style="border:none;padding:0;">
+        <img src="/icon.svg" alt="Bancada STI" />
+        <div>
+          <div id="auth-title" class="brand-title">Painel de Chamados — STI</div>
+          <div class="brand-sub">Autenticação Fail-Closed (FastAPI + PWA Offline)</div>
+        </div>
+      </div>
+      <p class="muted" style="margin:0;font-size:0.86rem;">
+        Informe sua chave <code class="mono">BANCADA_API_KEY</code> para sincronizar dados com o servidor.
+        Ela fica apenas na sessão atual da aba (nunca salva no IndexedDB).
+      </p>
+      <input
+        id="auth-key-input"
+        class="input mono"
+        type="password"
+        autocomplete="off"
+        placeholder="Cole a API Key..."
+        required
+      />
+      <p id="auth-error" class="auth-error hidden"></p>
+      <div style="display:flex;gap:8px;">
+        <button type="submit" class="btn btn-primary" style="flex:1;">Conectar</button>
+        <button type="button" id="auth-offline-btn" class="btn">Entrar offline</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- App Shell -->
+  <div class="app-shell">
+    <aside id="sidebar" class="sidebar">
+      <div class="brand">
+        <img src="/icon.svg" alt="Bancada STI" />
+        <div>
+          <div class="brand-title">Bancada STI</div>
+          <div class="brand-sub">MPMS • Painel de Chamados</div>
+        </div>
+      </div>
+
+      <div class="nav-group-label">Operação Diária</div>
+      <nav class="nav-list" id="nav-list">
+        <button class="nav-item active" data-view="visao_geral">
+          <span>📊 Visão Geral</span>
+          <span class="nav-badge">PWA</span>
+        </button>
+        <button class="nav-item" data-view="chamados">
+          <span>📋 Painel de Chamados</span>
+        </button>
+        <button class="nav-item" data-view="ramais">
+          <span>🏢 Catálogo de Unidades</span>
+        </button>
+        <button class="nav-item" data-view="infra_cache">
+          <span>📞 OXE / SCCM / Impressoras</span>
+        </button>
+      </nav>
+
+      <div class="nav-group-label">Agenda &amp; Conhecimento</div>
+      <nav class="nav-list">
+        <button class="nav-item" data-view="escalas">
+          <span>📅 Plantões, Férias &amp; Viagens</span>
+        </button>
+        <button class="nav-item" data-view="faqs">
+          <span>📚 FAQ &amp; Tutoriais</span>
+        </button>
+      </nav>
+
+      <div class="nav-group-label">Administração &amp; Operações</div>
+      <nav class="nav-list">
+        <button class="nav-item" data-view="operacoes">
+          <span>🖥️ Doações, Garantia &amp; Notif.</span>
+          <span class="nav-badge">Fase 3</span>
+        </button>
+        <button class="nav-item" data-view="cofre">
+          <span>🔐 Cofre de Senhas</span>
+          <span class="nav-badge">AES</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <button id="btn-sync-all" class="btn btn-primary">↻ Sincronizar Cache</button>
+        <button id="btn-logout" class="btn btn-danger">Limpar Cache &amp; Sair</button>
+      </div>
+    </aside>
+
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="menu-toggle" class="btn menu-toggle" aria-label="Abrir menu">☰</button>
+          <h1 id="page-title" class="page-title">Visão Geral</h1>
+        </div>
+        <div class="topbar-right">
+          <span id="status-pill" class="status-pill">
+            <span class="status-dot"></span>
+            <span id="status-text">Verificando...</span>
+          </span>
+          <a href="/docs" target="_blank" rel="noopener" class="btn">OpenAPI</a>
+        </div>
+      </header>
+
+      <div id="offline-banner" class="offline-banner hidden"></div>
+
+      <main id="view-container" class="content"></main>
+    </div>
+  </div>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>

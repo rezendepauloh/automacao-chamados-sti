@@ -61,6 +61,7 @@ Docs/
 - **Encryption policies and safe password fallback:** [Security & Credentials Vault](arquitetura/seguranca_criptografia_e_cofre.md)
 - **Remote protocol integration and PowerShell scripts:** [Remote PowerShell & WMI Automation](arquitetura/automacao_remota_powershell_e_wmi.md)
 - **Integration REST API (AmbientesHub / RedHat):** [Integration REST API](arquitetura/api_rest_integracao.md)
+- **FastAPI + Vanilla JS Offline PWA migration study:** [Feasibility Analysis & Migration Plan](arquitetura/plano_migracao_fastapi_pwa.md)
 
 ### 3. Installation, Infrastructure & Quality
 - **How to run the test suite and the Docs as Code gate:** [Automated Testing Manual](testes/suite_de_testes_automatizados.md)

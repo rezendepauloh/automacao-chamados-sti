@@ -44,7 +44,7 @@ python3 tests/run_all.py
 The suite is divided into 5 functional categories automatically discovered by `tests/run_all.py`:
 
 ### 1. `tests/unit/` (Unit Tests for Business Rules, AI, Security, and DAOs)
-- `test_api.py`: `/health`, `/openapi.json`, `/docs`, `/api/v1/*` endpoints, *fail-closed* authentication (`X-API-Key`/Bearer), Pydantic v2 validation, and per-IP rate limiting.
+- `test_api.py`: FastAPI `/health`, `/openapi.json`, `/docs`, `/api/v1/*` endpoints (including schedules, FAQs, operations, and Fail-Closed vault metadata/reveal), PWA static shell (`/`, `/sw.js`, `/manifest.webmanifest`, JS/CSS assets), *fail-closed* authentication (`X-API-Key`/Bearer), Pydantic v2 validation, and per-IP rate limiting.
 - `test_auth.py`: Signed token validation, expiration, RBAC (`is_admin`, `can_edit`), and `ADMIN_USERS_JSON` loading.
 - `test_bootstrap.py`: Automatic and idempotent initialization of schema, seeds, and indexes via `src/database/bootstrap.py`.
 - `test_central_telefonica_missing.py`: Detection of missing extensions/gaps in OXE, custom range, ordered merging, and the **Official Ranges by Unit** table.

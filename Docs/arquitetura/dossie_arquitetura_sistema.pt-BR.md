@@ -48,7 +48,7 @@ flowchart LR
         end
 
         subgraph ApiContainer ["Contêiner: bancada_api_server"]
-            RestApi["API REST Starlette/Uvicorn (Porta 8510)"]
+            RestApi["API REST FastAPI/Uvicorn (Porta 8510)"]
         end
 
         subgraph DBContainer ["Contêiner: bancada_postgres_db"]
@@ -76,7 +76,7 @@ flowchart LR
 | Serviço | Contêiner Docker | Porta Host | Porta Interna | Descrição |
 | :--- | :--- | :--- | :--- | :--- |
 | **Bancada App (`web`)** | `bancada_streamlit_app` | `8501` | `8501` | Dashboard interativo Streamlit, pipeline ETR e Cron Daemon |
-| **API REST (`api`)** | `bancada_api_server` | `127.0.0.1:8510` | `8510` | API ASGI isolada (Starlette + Uvicorn + Pydantic v2) com OpenAPI `/docs` |
+| **API REST (`api`)** | `bancada_api_server` | `127.0.0.1:8510` | `8510` | API ASGI isolada (FastAPI + Uvicorn + Pydantic v2) com OpenAPI `/docs` e shell PWA (`web/`) |
 | **PostgreSQL (`db`)** | `bancada_postgres_db` | `127.0.0.1:5432` | `5432` | Banco relacional corporativo oficial com dados de chamados, inventário e escalas |
 | **Evolution API (`evolution-api`)** | `bancada_evolution_api` | `127.0.0.1:8080` | `8080` | Gateway WhatsApp para alertas D-1 de plantões, viagens e portarias |
 
@@ -116,8 +116,8 @@ O script [`orquestrador.py`](../../orquestrador.py) executa o pipeline de Extra�
 ## 4. Stack Tecnológica Consolidada
 
 - **Linguagem:** Python 3.11+
-- **Interface Web:** Streamlit com componentes HTML customizados (`st.components.v1.html`) e logs sem buffer (`PYTHONUNBUFFERED=1`)
-- **API REST:** Starlette + Uvicorn + Pydantic v2 (`src/api/`)
+- **Interface Web:** Streamlit com componentes HTML customizados (`st.components.v1.html`) e logs sem buffer (`PYTHONUNBUFFERED=1`), mais protótipo coexistente PWA Offline-First em Vanilla JS (`web/`)
+- **API REST:** FastAPI + Uvicorn + Pydantic v2 (`src/api/`)
 - **Processamento de Linguagem Natural (NLP):** spaCy (`pt_core_news_sm`) otimizado em lote sem pipes de parser/ner
 - **Machine Learning:** Scikit-Learn (`LinearSVC`, `TfidfVectorizer`, `GridSearchCV`, `joblib`)
 - **Banco de Dados:** PostgreSQL 15 (com pool `psycopg2` em `connection.py`) e SQLite 3 (contingência local)

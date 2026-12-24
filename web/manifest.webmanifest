@@ -1,0 +1,20 @@
+{
+  "name": "Bancada STI — MPMS",
+  "short_name": "Bancada STI",
+  "description": "Sistema Bancada STI: gestão de chamados, ramais, unidades, patrimônio e operação offline-first via IndexedDB.",
+  "start_url": "/?tab=visao_geral",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0f1117",
+  "theme_color": "#0f1117",
+  "lang": "pt-BR",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -101,6 +101,7 @@ services:
       - ./data:/app/data
       - ./debug_logs:/app/debug_logs
       - ./src:/app/src
+      - ./web:/app/web:ro
       - ./.env:/app/.env
       - ./.env.example:/app/.env.example
       - ./tests:/app/tests
