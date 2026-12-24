@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#0f1117" />
+  <meta name="theme-color" content="#0e1117" />
   <title>Painel de Chamados - STI (PWA)</title>
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="/icon.svg" />
@@ -40,74 +40,63 @@
     </form>
   </div>
 
-  <!-- App Shell -->
-  <div class="app-shell">
+  <!-- Reusable Modal (substitui st.dialog com borda #ff4b4b) -->
+  <div id="modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div id="modal-dialog" class="modal-dialog">
+      <div class="modal-header">
+        <h2 id="modal-title" class="modal-title">Detalhes</h2>
+        <button id="modal-close" class="btn" type="button" aria-label="Fechar">✕</button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- App Shell: Sidebar esquerda retrátil (filtros da página) + Header com popover "☰ Menu" no topo direito -->
+  <div class="app-shell" id="app-shell">
     <aside id="sidebar" class="sidebar">
       <div class="brand">
         <img src="/icon.svg" alt="Bancada STI" />
         <div>
           <div class="brand-title">Bancada STI</div>
-          <div class="brand-sub">MPMS • Painel de Chamados</div>
+          <div class="brand-sub">MPMS • Filtros &amp; Ações</div>
         </div>
       </div>
 
-      <div class="nav-group-label">Operação Diária</div>
-      <nav class="nav-list" id="nav-list">
-        <button class="nav-item active" data-view="visao_geral">
-          <span>📊 Visão Geral</span>
-          <span class="nav-badge">PWA</span>
-        </button>
-        <button class="nav-item" data-view="chamados">
-          <span>📋 Painel de Chamados</span>
-        </button>
-        <button class="nav-item" data-view="ramais">
-          <span>🏢 Catálogo de Unidades</span>
-        </button>
-        <button class="nav-item" data-view="infra_cache">
-          <span>📞 OXE / SCCM / Impressoras</span>
-        </button>
-      </nav>
-
-      <div class="nav-group-label">Agenda &amp; Conhecimento</div>
-      <nav class="nav-list">
-        <button class="nav-item" data-view="escalas">
-          <span>📅 Plantões, Férias &amp; Viagens</span>
-        </button>
-        <button class="nav-item" data-view="faqs">
-          <span>📚 FAQ &amp; Tutoriais</span>
-        </button>
-      </nav>
-
-      <div class="nav-group-label">Administração &amp; Operações</div>
-      <nav class="nav-list">
-        <button class="nav-item" data-view="operacoes">
-          <span>🖥️ Doações, Garantia &amp; Notif.</span>
-          <span class="nav-badge">Fase 3</span>
-        </button>
-        <button class="nav-item" data-view="cofre">
-          <span>🔐 Cofre de Senhas</span>
-          <span class="nav-badge">AES</span>
-        </button>
-      </nav>
+      <div id="sidebar-content" class="sidebar-content">
+        <p class="muted" style="font-size:0.82rem;margin:0;">Filtros contextuais da aba ativa aparecerão aqui.</p>
+      </div>
 
       <div class="sidebar-footer">
-        <button id="btn-sync-all" class="btn btn-primary">↻ Sincronizar Cache</button>
-        <button id="btn-logout" class="btn btn-danger">Limpar Cache &amp; Sair</button>
+        <button id="btn-sync-all" class="btn btn-primary" type="button">↻ Sincronizar Cache</button>
+        <button id="btn-logout" class="btn btn-danger" type="button">Limpar Cache &amp; Sair</button>
       </div>
     </aside>
 
     <div class="main-area">
       <header class="topbar">
         <div class="topbar-left">
-          <button id="menu-toggle" class="btn menu-toggle" aria-label="Abrir menu">☰</button>
-          <h1 id="page-title" class="page-title">Visão Geral</h1>
+          <button id="sidebar-toggle" class="btn" type="button" title="Expandir/Recolher barra lateral" aria-label="Alternar barra lateral">⟨⟩</button>
+          <h1 id="page-title" class="page-title">📋 Painel de Chamados</h1>
         </div>
+
         <div class="topbar-right">
           <span id="status-pill" class="status-pill">
             <span class="status-dot"></span>
             <span id="status-text">Verificando...</span>
           </span>
-          <a href="/docs" target="_blank" rel="noopener" class="btn">OpenAPI</a>
+
+          <!-- Popover dropdown idêntico ao st.popover("☰ Menu") de src/components/header.py -->
+          <div class="menu-popover-wrap">
+            <button id="menu-popover-btn" class="btn" type="button" aria-expanded="false" aria-haspopup="true">☰ Menu</button>
+            <div id="menu-popover" class="menu-popover hidden" role="menu">
+              <div class="menu-popover-brand">
+                <img src="/icon.svg" alt="Bancada STI" width="32" height="32" style="border-radius:8px;" />
+                <span>Bancada STI</span>
+              </div>
+              <div id="menu-popover-items" class="menu-popover-items"></div>
+              <div class="menu-popover-footer" id="menu-popover-footer"></div>
+            </div>
+          </div>
         </div>
       </header>
 

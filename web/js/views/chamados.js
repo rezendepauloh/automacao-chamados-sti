@@ -1,7 +1,8 @@
 /**
- * View Piloto: Chamados — Sistema Bancada STI PWA.
- * Consome /api/v1/chamados com cache offline-first via IndexedDB,
- * filtros instantâneos no cliente e painel de detalhes/comentários.
+ * View: Painel de Chamados — Sistema Bancada STI PWA.
+ * - Filtros contextuais na sidebar esquerda (igual ao Streamlit)
+ * - Botão "Abrir" por linha abrindo modal completo (#ff4b4b) sem limite de checkbox
+ * - Edição (PATCH /api/v1/chamados/{id}) e comentários (GET/POST /comentarios)
  */
 
 import { apiFetch } from "../api.js";
@@ -10,12 +11,12 @@ import { escapeHtml, formatDateTimeBr, formatRelativeTime } from "../format.js";
 function statusBadge(status) {
   const s = String(status || "").toLowerCase();
   const isOpen = s.includes("aberto") || s.includes("atendimento") || s.includes("aguardando");
-  const color = isOpen ? "var(--warning-color)" : "var(--primary-color)";
+  const color = isOpen ? "var(--warning-color)" : "var(--accent-ok)";
   const bg = isOpen ? "rgba(255, 183, 77, 0.14)" : "rgba(0, 230, 118, 0.12)";
   return `<span style="display:inline-block;padding:2px 8px;border-radius:999px;font-size:0.74rem;font-weight:600;color:${color};background:${bg};">${escapeHtml(status || "—")}</span>`;
 }
 
-export async function renderChamados(container) {
+export async function renderChamados(container, ctx = {}) {
   container.innerHTML = `<div class="card muted">Carregando chamados...</div>`;
 
   let payload = null;
@@ -29,9 +30,9 @@ export async function renderChamados(container) {
   } catch (err) {
     container.innerHTML = `
       <section class="card">
-        <h2 class="section-title" style="margin-top:0;">Chamados</h2>
+        <h2 class="section-title" style="margin-top:0;">📋 Painel de Chamados</h2>
         <p class="auth-error">Não foi possível carregar os chamados: ${escapeHtml(err.message)}</p>
-        <p class="muted" style="font-size:0.84rem;">Conecte-se com uma API Key válida e clique em <strong>Sincronizar Cache</strong> para consulta offline.</p>
+        <p class="muted" style="font-size:0.84rem;">Conecte-se com uma API Key válida e clique em <strong>↻ Sincronizar Cache</strong> para consulta offline.</p>
       </section>
     `;
     return;
@@ -43,10 +44,32 @@ export async function renderChamados(container) {
   let search = "";
   let statusFilter = "Todos";
   let baseFilter = "Todas";
-  let selectedId = null;
 
   const bases = ["Todas", ...new Set(allItems.map((i) => i.base).filter(Boolean))];
   const statuses = ["Todos", ...new Set(allItems.map((i) => i.status).filter(Boolean))];
+
+  // Monta filtros na sidebar esquerda (mesma experiência de st.sidebar)
+  const sidebarEl = ctx.setSidebarHtml
+    ? ctx.setSidebarHtml(`
+        <div>
+          <label class="field-label" for="sb-ch-search">Busca rápida</label>
+          <input id="sb-ch-search" class="input" type="search" placeholder="ID, título, usuário, TAG..." />
+        </div>
+        <div>
+          <label class="field-label" for="sb-ch-status">Status</label>
+          <select id="sb-ch-status" class="input">
+            ${statuses.map((s) => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join("")}
+          </select>
+        </div>
+        <div>
+          <label class="field-label" for="sb-ch-base">Base</label>
+          <select id="sb-ch-base" class="input">
+            ${bases.map((b) => `<option value="${escapeHtml(b)}">${escapeHtml(b)}</option>`).join("")}
+          </select>
+        </div>
+        <button id="sb-ch-refresh" class="btn" type="button">↻ Atualizar chamados</button>
+      `)
+    : null;
 
   container.innerHTML = `
     <section class="kpi-grid">
@@ -62,21 +85,8 @@ export async function renderChamados(container) {
       </div>
       <div class="card">
         <div class="kpi-label">Fechados</div>
-        <div class="kpi-value" style="color:var(--primary-color);">${summary.fechados ?? 0}</div>
-        <div class="kpi-sub">Latência ~0 ms no DOM</div>
-      </div>
-    </section>
-
-    <section class="card">
-      <div style="display:grid;grid-template-columns:2fr 1fr 1fr auto;gap:10px;align-items:center;">
-        <input id="ch-search" class="input" type="search" placeholder="Buscar por ID, título, usuário, TAG ou hostname..." />
-        <select id="ch-status" class="input">
-          ${statuses.map((s) => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join("")}
-        </select>
-        <select id="ch-base" class="input">
-          ${bases.map((b) => `<option value="${escapeHtml(b)}">${escapeHtml(b)}</option>`).join("")}
-        </select>
-        <button id="ch-refresh" class="btn">↻ Atualizar</button>
+        <div class="kpi-value" style="color:var(--accent-ok);">${summary.fechados ?? 0}</div>
+        <div class="kpi-sub">Botão Abrir → Modal completo</div>
       </div>
     </section>
 
@@ -89,6 +99,7 @@ export async function renderChamados(container) {
         <table class="data-table">
           <thead>
             <tr>
+              <th>Ação</th>
               <th>ID</th>
               <th>Título</th>
               <th>Base</th>
@@ -102,43 +113,131 @@ export async function renderChamados(container) {
         </table>
       </div>
     </section>
-
-    <section id="ch-detail" class="card hidden"></section>
   `;
 
   const tbody = container.querySelector("#ch-tbody");
   const countEl = container.querySelector("#ch-count");
-  const detailEl = container.querySelector("#ch-detail");
 
-  function renderDetail(item) {
-    if (!item) {
-      detailEl.classList.add("hidden");
-      return;
+  async function openTicketModal(item) {
+    if (!ctx.openModal) return;
+
+    let comentarios = [];
+    try {
+      const cRes = await apiFetch(`/api/v1/chamados/${encodeURIComponent(item.id)}/comentarios`);
+      comentarios = Array.isArray(cRes.data?.comentarios) ? cRes.data.comentarios : [];
+    } catch {
+      comentarios = [];
     }
-    detailEl.classList.remove("hidden");
-    detailEl.innerHTML = `
-      <div class="section-header">
-        <h2 class="section-title mono">#${escapeHtml(item.id)} — ${escapeHtml(item.titulo)}</h2>
-        <button id="ch-detail-close" class="btn">Fechar</button>
-      </div>
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-bottom:14px;font-size:0.86rem;">
-        <div><span class="muted">Status:</span> ${statusBadge(item.status)}</div>
-        <div><span class="muted">Base:</span> <strong>${escapeHtml(item.base || "—")}</strong></div>
-        <div><span class="muted">TAG:</span> <strong>${escapeHtml(item.tag || "—")}</strong></div>
-        <div><span class="muted">Usuário:</span> ${escapeHtml(item.usuario || "—")}</div>
-        <div><span class="muted">Hostname:</span> <code class="mono">${escapeHtml(item.hostname || "—")}</code></div>
-        <div><span class="muted">IP:</span> <code class="mono">${escapeHtml(item.ip_origem || "—")}</code></div>
-      </div>
-      <p style="margin:0 0 8px;"><strong>Descrição:</strong> ${escapeHtml(item.descricao || "Sem descrição.")}</p>
-      <p class="muted" style="margin:0;font-size:0.86rem;"><strong>Andamento:</strong> ${escapeHtml(item.andamento || "—")}</p>
-    `;
-    const closeBtn = detailEl.querySelector("#ch-detail-close");
-    if (closeBtn) {
-      closeBtn.addEventListener("click", () => {
-        selectedId = null;
-        detailEl.classList.add("hidden");
-      });
-    }
+
+    const modalBody = ctx.openModal({
+      title: `📋 Chamado #${item.id} — ${item.titulo || ""}`,
+      html: `
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;font-size:0.84rem;">
+          <div><span class="muted">Base:</span> <strong>${escapeHtml(item.base || "—")}</strong></div>
+          <div><span class="muted">Usuário:</span> ${escapeHtml(item.usuario || "—")}</div>
+          <div><span class="muted">Localidade:</span> ${escapeHtml(item.localidade_fisica || item.cidade_predio || "—")}</div>
+          <div><span class="muted">Criado em:</span> ${escapeHtml(formatDateTimeBr(item.data_criacao))}</div>
+        </div>
+
+        <div class="card" style="padding:12px;">
+          <div class="kpi-label">Descrição</div>
+          <div style="font-size:0.86rem;white-space:pre-wrap;">${escapeHtml(item.descricao || "Sem descrição.")}</div>
+        </div>
+
+        <form id="modal-edit-form" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;">
+          <div>
+            <label class="field-label">Status</label>
+            <input name="status" class="input" value="${escapeHtml(item.status || "")}" />
+          </div>
+          <div>
+            <label class="field-label">TAG</label>
+            <input name="tag" class="input" value="${escapeHtml(item.tag || "")}" />
+          </div>
+          <div>
+            <label class="field-label">Hostname</label>
+            <input name="hostname" class="input mono" value="${escapeHtml(item.hostname || "")}" />
+          </div>
+          <div>
+            <label class="field-label">IP Origem</label>
+            <input name="ip_origem" class="input mono" value="${escapeHtml(item.ip_origem || "")}" />
+          </div>
+          <div style="grid-column:1 / -1;">
+            <label class="field-label">Andamento</label>
+            <textarea name="andamento" class="input" rows="2">${escapeHtml(item.andamento || "")}</textarea>
+          </div>
+          <div style="grid-column:1 / -1;display:flex;justify-content:flex-end;gap:8px;">
+            <span id="modal-save-msg" class="muted" style="font-size:0.8rem;margin-right:auto;align-self:center;"></span>
+            <button type="submit" class="btn btn-primary">💾 Salvar alterações</button>
+          </div>
+        </form>
+
+        <div class="card" style="padding:12px;">
+          <h3 class="section-title" style="margin-bottom:8px;">💬 Comentários (${comentarios.length})</h3>
+          <div id="modal-comments-list" style="display:flex;flex-direction:column;gap:8px;margin-bottom:10px;">
+            ${comentarios.length
+              ? comentarios
+                  .map(
+                    (c) => `
+                    <div style="padding:8px;border-radius:7px;background:var(--bg-dark);border:1px solid var(--card-border);font-size:0.82rem;">
+                      <div class="muted" style="font-size:0.74rem;"><strong>${escapeHtml(c.autor || "Analista")}</strong> • ${escapeHtml(c.data || "")}</div>
+                      <div style="margin-top:3px;">${escapeHtml(c.texto || "")}</div>
+                    </div>`
+                  )
+                  .join("")
+              : `<div class="muted" style="font-size:0.82rem;">Nenhum comentário registrado ainda.</div>`}
+          </div>
+          <form id="modal-comment-form" style="display:flex;gap:8px;">
+            <input name="texto" class="input" placeholder="Adicionar nota técnica..." required />
+            <button type="submit" class="btn">Enviar</button>
+          </form>
+        </div>
+      `,
+    });
+
+    const editForm = modalBody.querySelector("#modal-edit-form");
+    const saveMsg = modalBody.querySelector("#modal-save-msg");
+    editForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fd = new FormData(editForm);
+      saveMsg.textContent = "Salvando...";
+      try {
+        await apiFetch(`/api/v1/chamados/${encodeURIComponent(item.id)}`, {
+          method: "PATCH",
+          requireOnline: true,
+          offlineCache: false,
+          body: {
+            status: String(fd.get("status") || "").trim(),
+            tag: String(fd.get("tag") || "").trim(),
+            hostname: String(fd.get("hostname") || "").trim(),
+            ip_origem: String(fd.get("ip_origem") || "").trim(),
+            andamento: String(fd.get("andamento") || "").trim(),
+          },
+        });
+        saveMsg.textContent = "Salvo com sucesso!";
+        await renderChamados(container, ctx);
+      } catch (err) {
+        saveMsg.textContent = `Erro: ${err.message}`;
+      }
+    });
+
+    const commentForm = modalBody.querySelector("#modal-comment-form");
+    commentForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fd = new FormData(commentForm);
+      const texto = String(fd.get("texto") || "").trim();
+      if (!texto) return;
+      try {
+        await apiFetch(`/api/v1/chamados/${encodeURIComponent(item.id)}/comentarios`, {
+          method: "POST",
+          requireOnline: true,
+          offlineCache: false,
+          body: { autor: "Bancada PWA", texto },
+        });
+        await openTicketModal(item);
+      } catch (err) {
+        saveMsg.textContent = `Erro ao comentar: ${err.message}`;
+      }
+    });
   }
 
   function renderRows() {
@@ -147,23 +246,23 @@ export async function renderChamados(container) {
       if (statusFilter !== "Todos" && item.status !== statusFilter) return false;
       if (baseFilter !== "Todas" && item.base !== baseFilter) return false;
       if (!q) return true;
-      const hay = [
+      return [
         item.id, item.titulo, item.usuario, item.tag,
         item.localidade_fisica, item.hostname, item.unidade,
-      ].join(" ").toLowerCase();
-      return hay.includes(q);
+      ].join(" ").toLowerCase().includes(q);
     });
 
     countEl.textContent = `${filtered.length} ${filtered.length === 1 ? "item" : "itens"}`;
     if (!filtered.length) {
-      tbody.innerHTML = `<tr><td colspan="7" class="muted">Nenhum chamado encontrado para os filtros aplicados.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="8" class="muted">Nenhum chamado encontrado para os filtros aplicados.</td></tr>`;
       return;
     }
 
     tbody.innerHTML = filtered
       .map(
         (i) => `
-        <tr data-id="${escapeHtml(i.id)}" style="cursor:pointer;">
+        <tr>
+          <td><button class="btn btn-sm" data-open-id="${escapeHtml(i.id)}" type="button">👁️ Abrir</button></td>
           <td class="mono"><strong>${escapeHtml(i.id)}</strong></td>
           <td>${escapeHtml(i.titulo || "—")}</td>
           <td>${escapeHtml(i.base || "—")}</td>
@@ -175,28 +274,29 @@ export async function renderChamados(container) {
       )
       .join("");
 
-    tbody.querySelectorAll("tr[data-id]").forEach((tr) => {
-      tr.addEventListener("click", () => {
-        selectedId = tr.dataset.id;
-        const found = allItems.find((x) => String(x.id) === String(selectedId));
-        renderDetail(found);
+    tbody.querySelectorAll("button[data-open-id]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const found = allItems.find((x) => String(x.id) === String(btn.dataset.openId));
+        if (found) openTicketModal(found);
       });
     });
   }
 
-  container.querySelector("#ch-search").addEventListener("input", (e) => {
-    search = e.target.value;
-    renderRows();
-  });
-  container.querySelector("#ch-status").addEventListener("change", (e) => {
-    statusFilter = e.target.value;
-    renderRows();
-  });
-  container.querySelector("#ch-base").addEventListener("change", (e) => {
-    baseFilter = e.target.value;
-    renderRows();
-  });
-  container.querySelector("#ch-refresh").addEventListener("click", () => renderChamados(container));
+  if (sidebarEl) {
+    sidebarEl.querySelector("#sb-ch-search").addEventListener("input", (e) => {
+      search = e.target.value;
+      renderRows();
+    });
+    sidebarEl.querySelector("#sb-ch-status").addEventListener("change", (e) => {
+      statusFilter = e.target.value;
+      renderRows();
+    });
+    sidebarEl.querySelector("#sb-ch-base").addEventListener("change", (e) => {
+      baseFilter = e.target.value;
+      renderRows();
+    });
+    sidebarEl.querySelector("#sb-ch-refresh").addEventListener("click", () => renderChamados(container, ctx));
+  }
 
   renderRows();
 }

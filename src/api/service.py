@@ -1100,3 +1100,30 @@ def reveal_senha_by_id(item_id: int) -> Tuple[bool, Dict[str, Any], int]:
         )
 
     return True, {"id": int(row[0]), "titulo": _clean_str(row[1]), "secret": plaintext}, 200
+
+
+def query_portarias(limit: int = 200) -> Dict[str, Any]:
+    """Retorna portarias registradas (ou lista vazia se tabela não existir no ambiente)."""
+    items = _fetch_table_rows("portarias", limit=limit) if False else []
+    try:
+        with _db_cursor() as (_, cursor):
+            cursor.execute("SELECT * FROM portarias LIMIT ?", (max(1, min(int(limit), 2000)),))
+            cols = [d[0] for d in cursor.description] if cursor.description else []
+            items = [
+                {c: _clean_str(v) if v is not None else "" for c, v in zip(cols, row)}
+                for row in cursor.fetchall()
+            ]
+    except Exception:
+        return {"count": 0, "items": []}
+    return {"count": len(items), "items": items}
+
+
+def query_modulos_resumo() -> Dict[str, Any]:
+    """Resumo seguro dos módulos extras (mapas, fiscalização, AD cache, scripts e configurações)."""
+    return {
+        "mapas": {"status": "cache_only", "descricao": "Rotas e coordenadas das unidades do MPMS."},
+        "fiscalizacao": {"status": "cache_only", "descricao": "Contratos e chamados de fiscalização."},
+        "active_directory": {"status": "online_for_sync", "descricao": "Cache LDAP somente leitura offline."},
+        "scripts_automacao": {"status": "online_only", "descricao": "Execução PowerShell exige backend/LAN ativos."},
+        "configuracoes": {"status": "online_only", "descricao": "Alterações de .env/settings exigem admin online."},
+    }

@@ -283,6 +283,14 @@ def _build_infra_router() -> APIRouter:
             headers={"Cache-Control": "no-store, no-cache, must-revalidate", "Pragma": "no-cache"},
         )
 
+    @router.get("/portarias")
+    async def portarias_list_endpoint(limit: int = Query(default=200, ge=1, le=2000)):
+        return service.query_portarias(limit=limit)
+
+    @router.get("/modulos/resumo")
+    async def modulos_resumo_endpoint():
+        return service.query_modulos_resumo()
+
     return router
 
 

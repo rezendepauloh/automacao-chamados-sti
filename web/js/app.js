@@ -1,5 +1,9 @@
 /**
- * Roteador e Shell Principal — Bancada STI PWA.
+ * Roteador e Shell Principal — Painel de Chamados - STI (PWA).
+ * Reproduz a estrutura exata de dashboard.py / src/components/header.py:
+ * - Popover "☰ Menu" no canto superior direito com os 20 slugs oficiais (?tab=...)
+ * - Barra lateral esquerda retrátil para filtros contextuais da aba ativa
+ * - Modal reutilizável (#ff4b4b) substituindo st.dialog sem limitações de checkbox
  */
 
 import {
@@ -11,38 +15,65 @@ import {
   setApiKey,
   syncAllTier1Snapshots,
 } from "./api.js";
-import { formatRelativeTime } from "./format.js";
+import { escapeHtml, formatRelativeTime } from "./format.js";
 import { clearAllOfflineData } from "./offline-db.js";
 import { renderChamados } from "./views/chamados.js";
 import { renderCofre } from "./views/cofre.js";
 import { renderEscalas } from "./views/escalas.js";
 import { renderFaqs } from "./views/faqs.js";
 import { renderInfraCache } from "./views/infra_cache.js";
+import { renderModulosExtra } from "./views/modulos_extra.js";
 import { renderOperacoes } from "./views/operacoes.js";
 import { renderRamais } from "./views/ramais.js";
 import { renderVisaoGeral } from "./views/visao_geral.js";
 
-const VIEW_TITLES = {
-  visao_geral: "Visão Geral",
-  chamados: "Chamados",
-  ramais: "Ramais & Unidades",
-  faqs: "FAQs & Manuais",
-  escalas: "Calendário & Escalas",
-  infra_cache: "OXE / SCCM / Impressoras",
-  operacoes: "Doações, Garantia & Notificações",
-  cofre: "Cofre de Senhas (Criptografado)",
-};
+// Mesmos rótulos e slugs de src/components/header.py
+const MENU_ITEMS = [
+  { slug: "chamados", label: "📋 Painel de Chamados" },
+  { slug: "unidades", label: "🏢 Catálogo de Unidades" },
+  { slug: "central-telefonica", label: "📞 Central Telefônica (OXE)" },
+  { slug: "plantoes", label: "📅 Plantões da Bancada" },
+  { slug: "ferias", label: "🏖️ Férias da Bancada" },
+  { slug: "calendario-geral", label: "📅 Calendário Geral" },
+  { slug: "portarias", label: "📜 Portarias da Bancada" },
+  { slug: "mapa", label: "📍 Mapa & Localização" },
+  { slug: "redistribuicao", label: "🖥️ Doação & Redistribuição" },
+  { slug: "fiscalizacao", label: "📜 Fiscalização de Contratos" },
+  { slug: "viagens", label: "✈️ Viagens da Bancada" },
+  { slug: "garantia", label: "🛡️ Controle de Garantia" },
+  { slug: "impressoras", label: "🖨️ Impressoras (PaperCut)" },
+  { slug: "active-directory", label: "🌳 Active Directory (AD)" },
+  { slug: "sccm", label: "💻 Inventário SCCM" },
+  { slug: "faq", label: "📚 FAQ & Tutoriais" },
+  { slug: "scripts-automacao", label: "⚡ Scripts de Automação" },
+  { slug: "senhas", label: "🔐 Cofre de Senhas" },
+];
 
-let currentView = "visao_geral";
+const FOOTER_ITEMS = [
+  { slug: "configuracoes", label: "⚙️ Configurações" },
+  { slug: "notificacoes", label: "🔔 Central de Notificações" },
+  { slug: "visao_geral", label: "📊 Visão Geral (PWA / Cache)" },
+];
+
+const ALL_ITEMS = [...MENU_ITEMS, ...FOOTER_ITEMS];
+const TITLE_BY_SLUG = Object.fromEntries(ALL_ITEMS.map((i) => [i.slug, i.label]));
+
+let currentSlug = "chamados";
 let offlineMode = false;
 
+const appShell = document.getElementById("app-shell");
+const sidebar = document.getElementById("sidebar");
+const sidebarContent = document.getElementById("sidebar-content");
+const sidebarToggle = document.getElementById("sidebar-toggle");
+const menuPopoverBtn = document.getElementById("menu-popover-btn");
+const menuPopover = document.getElementById("menu-popover");
+const menuPopoverItems = document.getElementById("menu-popover-items");
+const menuPopoverFooter = document.getElementById("menu-popover-footer");
 const authGate = document.getElementById("auth-gate");
 const authForm = document.getElementById("auth-form");
 const authInput = document.getElementById("auth-key-input");
 const authError = document.getElementById("auth-error");
 const authOfflineBtn = document.getElementById("auth-offline-btn");
-const sidebar = document.getElementById("sidebar");
-const menuToggle = document.getElementById("menu-toggle");
 const pageTitle = document.getElementById("page-title");
 const statusPill = document.getElementById("status-pill");
 const statusText = document.getElementById("status-text");
@@ -50,6 +81,27 @@ const offlineBanner = document.getElementById("offline-banner");
 const viewContainer = document.getElementById("view-container");
 const btnSyncAll = document.getElementById("btn-sync-all");
 const btnLogout = document.getElementById("btn-logout");
+const modalBackdrop = document.getElementById("modal-backdrop");
+const modalTitle = document.getElementById("modal-title");
+const modalBody = document.getElementById("modal-body");
+const modalClose = document.getElementById("modal-close");
+
+export function openModal({ title, html }) {
+  modalTitle.textContent = title || "Detalhes";
+  modalBody.innerHTML = html || "";
+  modalBackdrop.classList.remove("hidden");
+  return modalBody;
+}
+
+export function closeModal() {
+  modalBackdrop.classList.add("hidden");
+  modalBody.innerHTML = "";
+}
+
+function setSidebarHtml(html) {
+  sidebarContent.innerHTML = html || `<p class="muted" style="font-size:0.82rem;margin:0;">Sem filtros específicos para esta aba.</p>`;
+  return sidebarContent;
+}
 
 function updateStatusPill(online) {
   statusPill.classList.remove("online", "offline");
@@ -76,41 +128,71 @@ function hideAuthGate() {
   authGate.classList.add("hidden");
 }
 
+function closeMenuPopover() {
+  menuPopover.classList.add("hidden");
+  menuPopoverBtn.setAttribute("aria-expanded", "false");
+}
+
+function renderMenuPopover() {
+  const renderBtn = (item) => `
+    <button class="menu-item ${item.slug === currentSlug ? "active" : ""}" data-slug="${escapeHtml(item.slug)}" type="button">
+      <span>${escapeHtml(item.label)}</span>
+    </button>
+  `;
+  menuPopoverItems.innerHTML = MENU_ITEMS.map(renderBtn).join("");
+  menuPopoverFooter.innerHTML = FOOTER_ITEMS.map(renderBtn).join("");
+
+  menuPopover.querySelectorAll("button[data-slug]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      closeMenuPopover();
+      navigate(btn.dataset.slug);
+    });
+  });
+}
+
 async function refreshHealth() {
   const { online } = await checkHealth();
   updateStatusPill(online && navigator.onLine);
   return online;
 }
 
-async function navigate(viewName) {
-  currentView = VIEW_TITLES[viewName] ? viewName : "visao_geral";
-  pageTitle.textContent = VIEW_TITLES[currentView];
-
-  document.querySelectorAll(".nav-item").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.view === currentView);
-  });
-  sidebar.classList.remove("open");
+async function navigate(slug) {
+  currentSlug = TITLE_BY_SLUG[slug] ? slug : "chamados";
+  pageTitle.textContent = TITLE_BY_SLUG[currentSlug];
+  renderMenuPopover();
 
   const url = new URL(window.location.href);
-  url.searchParams.set("tab", currentView);
+  url.searchParams.set("tab", currentSlug);
   window.history.replaceState({}, "", url);
 
-  if (currentView === "visao_geral") {
-    await renderVisaoGeral(viewContainer, { onSyncComplete: refreshHealth });
-  } else if (currentView === "chamados") {
-    await renderChamados(viewContainer);
-  } else if (currentView === "ramais") {
-    await renderRamais(viewContainer);
-  } else if (currentView === "faqs") {
-    await renderFaqs(viewContainer);
-  } else if (currentView === "escalas") {
-    await renderEscalas(viewContainer);
-  } else if (currentView === "infra_cache") {
-    await renderInfraCache(viewContainer);
-  } else if (currentView === "operacoes") {
-    await renderOperacoes(viewContainer);
-  } else if (currentView === "cofre") {
-    await renderCofre(viewContainer);
+  // Reseta sidebar contextual ao trocar de aba
+  setSidebarHtml("");
+
+  const ctx = {
+    openModal,
+    closeModal,
+    setSidebarHtml,
+    onSyncComplete: refreshHealth,
+  };
+
+  if (currentSlug === "chamados") {
+    await renderChamados(viewContainer, ctx);
+  } else if (currentSlug === "unidades") {
+    await renderRamais(viewContainer, ctx);
+  } else if (currentSlug === "faq") {
+    await renderFaqs(viewContainer, ctx);
+  } else if (["plantoes", "ferias", "viagens", "calendario-geral"].includes(currentSlug)) {
+    await renderEscalas(viewContainer, ctx);
+  } else if (["central-telefonica", "impressoras", "sccm"].includes(currentSlug)) {
+    await renderInfraCache(viewContainer, ctx);
+  } else if (["redistribuicao", "garantia", "notificacoes"].includes(currentSlug)) {
+    await renderOperacoes(viewContainer, ctx);
+  } else if (["portarias", "mapa", "fiscalizacao", "active-directory", "scripts-automacao", "configuracoes"].includes(currentSlug)) {
+    await renderModulosExtra(viewContainer, ctx);
+  } else if (currentSlug === "senhas") {
+    await renderCofre(viewContainer, ctx);
+  } else {
+    await renderVisaoGeral(viewContainer, ctx);
   }
 }
 
@@ -124,11 +206,36 @@ async function registerServiceWorker() {
 }
 
 function bindEvents() {
-  document.querySelectorAll(".nav-item[data-view]").forEach((btn) => {
-    btn.addEventListener("click", () => navigate(btn.dataset.view));
+  sidebarToggle.addEventListener("click", () => {
+    if (window.innerWidth <= 900) {
+      sidebar.classList.toggle("open");
+    } else {
+      appShell.classList.toggle("sidebar-collapsed");
+    }
   });
 
-  menuToggle.addEventListener("click", () => sidebar.classList.toggle("open"));
+  menuPopoverBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const open = menuPopover.classList.toggle("hidden") === false;
+    menuPopoverBtn.setAttribute("aria-expanded", String(open));
+  });
+
+  document.addEventListener("click", (e) => {
+    if (!menuPopover.contains(e.target) && e.target !== menuPopoverBtn) {
+      closeMenuPopover();
+    }
+  });
+
+  modalClose.addEventListener("click", closeModal);
+  modalBackdrop.addEventListener("click", (e) => {
+    if (e.target === modalBackdrop) closeModal();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      closeModal();
+      closeMenuPopover();
+    }
+  });
 
   authForm.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -141,14 +248,14 @@ function bindEvents() {
     setApiKey(key);
     hideAuthGate();
     await refreshHealth();
-    await navigate(currentView);
+    await navigate(currentSlug);
   });
 
   authOfflineBtn.addEventListener("click", async () => {
     offlineMode = true;
     hideAuthGate();
     updateStatusPill(false);
-    await navigate(currentView);
+    await navigate(currentSlug);
   });
 
   btnSyncAll.addEventListener("click", async () => {
@@ -156,7 +263,7 @@ function bindEvents() {
     await syncAllTier1Snapshots();
     btnSyncAll.disabled = false;
     await refreshHealth();
-    if (currentView === "visao_geral") {
+    if (currentSlug === "visao_geral") {
       await renderVisaoGeral(viewContainer, { onSyncComplete: refreshHealth });
     }
   });
@@ -184,15 +291,16 @@ async function bootstrap() {
   await registerServiceWorker();
   bindEvents();
 
-  const initialTab = new URL(window.location.href).searchParams.get("tab") || "visao_geral";
-  currentView = VIEW_TITLES[initialTab] ? initialTab : "visao_geral";
+  const initialTab = new URL(window.location.href).searchParams.get("tab") || "chamados";
+  currentSlug = TITLE_BY_SLUG[initialTab] ? initialTab : "chamados";
+  renderMenuPopover();
 
   await refreshHealth();
   if (!getApiKey()) {
     showAuthGate();
     return;
   }
-  await navigate(currentView);
+  await navigate(currentSlug);
 }
 
 bootstrap();

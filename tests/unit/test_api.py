@@ -486,7 +486,7 @@ class TestBancadaRestApi(unittest.TestCase):
         self.assertEqual(st_sw, 200)
         self.assertEqual(sw_headers.get("service-worker-allowed"), "/")
         self.assertIn("no-cache", sw_headers.get("cache-control", ""))
-        self.assertIn("bancada-static-v6", sw_body.get("raw", ""))
+        self.assertIn("bancada-static-v8", sw_body.get("raw", ""))
 
         # Assets estáticos essenciais
         for asset in (
@@ -502,6 +502,7 @@ class TestBancadaRestApi(unittest.TestCase):
             "/js/views/escalas.js",
             "/js/views/infra_cache.js",
             "/js/views/operacoes.js",
+            "/js/views/modulos_extra.js",
             "/js/views/cofre.js",
         ):
             st_asset, _, _ = call_asgi("GET", asset)
