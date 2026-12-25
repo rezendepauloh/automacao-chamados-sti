@@ -10,31 +10,38 @@
   <link rel="stylesheet" href="/css/app.css" />
 </head>
 <body>
-  <!-- Auth Gate (API Key em memória/sessionStorage — nunca gravada em IndexedDB) -->
+  <!-- Auth Gate (Login de Usuário e Senha — mesma autenticação AD/LDAP do Streamlit) -->
   <div id="auth-gate" class="auth-gate hidden" role="dialog" aria-modal="true" aria-labelledby="auth-title">
     <form id="auth-form" class="auth-card">
       <div class="brand" style="border:none;padding:0;">
-        <img src="/icon.svg" alt="Bancada STI" />
+        <img src="/icon.svg" alt="Bancada STI" width="44" height="44" />
         <div>
-          <div id="auth-title" class="brand-title">Painel de Chamados — STI</div>
-          <div class="brand-sub">Autenticação Fail-Closed (FastAPI + PWA Offline)</div>
+          <div id="auth-title" class="brand-title">Bancada STI — Login</div>
+          <div class="brand-sub">Ministério Público do Estado de Mato Grosso do Sul</div>
         </div>
       </div>
       <p class="muted" style="margin:0;font-size:0.86rem;">
-        Informe sua chave <code class="mono">BANCADA_API_KEY</code> para sincronizar dados com o servidor.
-        Ela fica apenas na sessão atual da aba (nunca salva no IndexedDB).
+        Entre com seu usuário e senha de rede para acessar o painel.
       </p>
       <input
-        id="auth-key-input"
-        class="input mono"
+        id="auth-user-input"
+        class="input"
+        type="text"
+        autocomplete="username"
+        placeholder="Usuário (ex.: joao.silva)"
+        required
+      />
+      <input
+        id="auth-pass-input"
+        class="input"
         type="password"
-        autocomplete="off"
-        placeholder="Cole a API Key..."
+        autocomplete="current-password"
+        placeholder="Senha"
         required
       />
       <p id="auth-error" class="auth-error hidden"></p>
       <div style="display:flex;gap:8px;">
-        <button type="submit" class="btn btn-primary" style="flex:1;">Conectar</button>
+        <button type="submit" id="auth-submit-btn" class="btn btn-primary" style="flex:1;">Entrar</button>
         <button type="button" id="auth-offline-btn" class="btn">Entrar offline</button>
       </div>
     </form>

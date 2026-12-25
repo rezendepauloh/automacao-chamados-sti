@@ -74,9 +74,16 @@ class SecurityAndRateLimitMiddleware(BaseHTTPMiddleware):
                     headers={"Retry-After": str(retry_after)},
                 )
 
-            ok, status_code, err_msg = verify_api_key_headers(request.headers)
-            if not ok:
-                return JSONResponse({"detail": err_msg}, status_code=status_code)
+            # Endpoints de autenticação de sessão (login/logout/me) não exigem API Key prévia
+            if not path.startswith("/api/auth/"):
+                from src.auth import COOKIE_NAME, decode_auth_token
+
+                session_token = request.cookies.get(COOKIE_NAME, "")
+                session_user = decode_auth_token(session_token) if session_token else None
+                if not session_user:
+                    ok, status_code, err_msg = verify_api_key_headers(request.headers)
+                    if not ok:
+                        return JSONResponse({"detail": err_msg}, status_code=status_code)
 
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
@@ -124,7 +131,7 @@ def _build_chamados_router() -> APIRouter:
         status: str = "Aberto",
         tag: Optional[str] = None,
         localidades: Optional[List[str]] = Query(default=None),
-        limit: int = Query(default=150, ge=1, le=2000),
+        limit: int = Query(default=150, ge=1, le=50000),
         offset: int = Query(default=0, ge=0),
     ):
         return service.query_chamados(
@@ -160,6 +167,85 @@ def _build_chamados_router() -> APIRouter:
     @router.post("/comentarios/batch")
     async def chamados_comentarios_batch_endpoint(payload: ComentariosBatchPayload):
         return {"comentarios": service.get_comentarios_batch(payload.chamado_ids)}
+
+    @router.post("/export/html")
+    async def chamados_export_html_endpoint(payload: ComentariosBatchPayload):
+        from datetime import datetime
+        import pandas as pd
+        from fastapi.responses import HTMLResponse
+        from src.tabs.chamados import build_chamados_html_report
+
+        requested_ids = [str(cid).strip() for cid in (payload.chamado_ids or []) if str(cid).strip()]
+        if not requested_ids:
+            return JSONResponse({"detail": "Nenhum chamado informado para exportação."}, status_code=400)
+
+        id_set = set(requested_ids)
+        data = service.query_chamados(status_filter="Todos", limit=50000)
+        items = [row for row in (data.get("items") or []) if str(row.get("id", "")).strip() in id_set]
+        if not items:
+            return JSONResponse({"detail": "Nenhum chamado encontrado para os IDs informados."}, status_code=404)
+
+        df_export = pd.DataFrame(items)
+        # Mantém a mesma ordem da tabela filtrada no frontend
+        order_map = {cid: idx for idx, cid in enumerate(requested_ids)}
+        df_export["_ord"] = df_export["id"].astype(str).map(order_map).fillna(999999)
+        df_export = df_export.sort_values("_ord").drop(columns=["_ord"])
+
+        comments_map = service.get_comentarios_batch(df_export["id"].astype(str).tolist())
+        html_report = build_chamados_html_report(df_export, comments_map)
+        filename = f"chamados_relatorio_{datetime.now().strftime('%Y%m%d_%H%M%S')}.html"
+        return HTMLResponse(
+            content=html_report,
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
+
+    @router.get("/orquestrador/stream")
+    async def chamados_orquestrador_stream():
+        import asyncio
+        import sys
+        from fastapi.responses import StreamingResponse
+
+        async def event_gen():
+            env = dict(os.environ)
+            env["PYTHONUNBUFFERED"] = "1"
+            yield "data: Iniciando orquestrador.py...\n\n"
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    sys.executable,
+                    "orquestrador.py",
+                    cwd=str(_PROJECT_ROOT),
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.STDOUT,
+                    env=env,
+                )
+                assert proc.stdout is not None
+                while True:
+                    try:
+                        raw_line = await asyncio.wait_for(proc.stdout.readline(), timeout=10.0)
+                    except asyncio.TimeoutError:
+                        if proc.returncode is not None:
+                            break
+                        yield ": keepalive\n\n"
+                        continue
+                    if not raw_line:
+                        break
+                    line = raw_line.decode("utf-8", errors="replace").rstrip("\r\n")
+                    if line:
+                        yield f"data: {line}\n\n"
+                rc = await proc.wait()
+                yield f"event: done\ndata: {rc}\n\n"
+            except Exception as exc:
+                yield f"data: ERRO ao executar orquestrador.py: {exc}\n\n"
+                yield "event: done\ndata: -1\n\n"
+
+        return StreamingResponse(
+            event_gen(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "X-Accel-Buffering": "no",
+            },
+        )
 
     @router.get("/{chamado_id}")
     async def chamado_detail_endpoint(chamado_id: str):
@@ -375,7 +461,97 @@ def create_app() -> FastAPI:
             title=f"{application.title} — Swagger UI",
         )
 
+    def _build_auth_router() -> APIRouter:
+        """Rotas de autenticação por usuário e senha (compatível com sessão do Streamlit)."""
+        from pydantic import BaseModel, Field
+        from src.auth import (
+            COOKIE_NAME,
+            SESSION_DURATION_SECONDS,
+            check_login_rate_limit,
+            create_auth_token,
+            decode_auth_token,
+            record_failed_login,
+            reset_login_attempts,
+        )
+        from src.services.ad_ldap_service import authenticate_user_credentials
+
+        class LoginPayload(BaseModel):
+            username: str = Field(..., min_length=1, max_length=120)
+            password: str = Field(..., min_length=1, max_length=256)
+
+        router = APIRouter(prefix="/api/auth", tags=["Autenticação"])
+
+        @router.get("/me")
+        async def auth_me(request: Request):
+            token = request.cookies.get(COOKIE_NAME, "")
+            user = decode_auth_token(token) if token else None
+            if not user:
+                return JSONResponse({"detail": "Sessão não autenticada."}, status_code=401)
+            return {
+                "authenticated": True,
+                "user": {
+                    "username": user.get("username"),
+                    "display_name": user.get("display_name") or user.get("username"),
+                    "role": user.get("role", "viewer"),
+                },
+            }
+
+        @router.post("/login")
+        async def auth_login(payload: LoginPayload, request: Request):
+            username = payload.username.strip()
+            allowed, wait_secs = check_login_rate_limit(username)
+            if not allowed:
+                return JSONResponse(
+                    {"detail": f"Muitas tentativas inválidas. Aguarde {wait_secs}s e tente novamente."},
+                    status_code=429,
+                    headers={"Retry-After": str(wait_secs)},
+                )
+
+            ok, msg = authenticate_user_credentials(username, payload.password)
+            if not ok:
+                record_failed_login(username)
+                return JSONResponse(
+                    {"detail": msg or "Usuário ou senha inválidos."},
+                    status_code=401,
+                )
+
+            reset_login_attempts(username)
+            token = create_auth_token(username)
+            user = decode_auth_token(token) or {"username": username.lower(), "display_name": username, "role": "viewer"}
+
+            is_https = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
+            resp = JSONResponse(
+                {
+                    "authenticated": True,
+                    "user": {
+                        "username": user.get("username"),
+                        "display_name": user.get("display_name") or user.get("username"),
+                        "role": user.get("role", "viewer"),
+                    },
+                }
+            )
+            resp.set_cookie(
+                key=COOKIE_NAME,
+                value=token,
+                max_age=SESSION_DURATION_SECONDS,
+                path="/",
+                httponly=True,
+                samesite="lax",
+                secure=is_https,
+            )
+            return resp
+
+        @router.post("/logout")
+        async def auth_logout():
+            resp = JSONResponse({"authenticated": False})
+            resp.delete_cookie(key=COOKIE_NAME, path="/")
+            return resp
+
+        return router
+
+
     application.add_api_route("/api/v1/info", info_endpoint, methods=["GET"], tags=["Sistema"])
+    application.include_router(_build_auth_router())
     application.include_router(_build_chamados_router())
     application.include_router(_build_cron_router())
     application.include_router(_build_infra_router())

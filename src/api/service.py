@@ -200,7 +200,7 @@ def query_chamados(
     limit: int = 150,
     offset: int = 0,
 ) -> Dict[str, Any]:
-    safe_limit = max(1, min(int(limit), 500))
+    safe_limit = max(1, min(int(limit), 50000))
     safe_offset = max(0, int(offset))
 
     items: List[Dict[str, Any]] = []
@@ -433,7 +433,7 @@ def get_comentarios_chamado(chamado_id: str) -> List[Dict[str, str]]:
 
 
 def get_comentarios_batch(chamado_ids: Iterable[str]) -> Dict[str, List[Dict[str, str]]]:
-    clean_ids = list(dict.fromkeys(_normalize_ticket_id(cid) for cid in chamado_ids if _normalize_ticket_id(cid)))[:500]
+    clean_ids = list(dict.fromkeys(_normalize_ticket_id(cid) for cid in chamado_ids if _normalize_ticket_id(cid)))[:50000]
     result: Dict[str, List[Dict[str, str]]] = {}
     if not clean_ids:
         return result

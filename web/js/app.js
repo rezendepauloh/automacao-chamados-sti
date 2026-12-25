@@ -71,7 +71,9 @@ const menuPopoverItems = document.getElementById("menu-popover-items");
 const menuPopoverFooter = document.getElementById("menu-popover-footer");
 const authGate = document.getElementById("auth-gate");
 const authForm = document.getElementById("auth-form");
-const authInput = document.getElementById("auth-key-input");
+const authUserInput = document.getElementById("auth-user-input");
+const authPassInput = document.getElementById("auth-pass-input");
+const authSubmitBtn = document.getElementById("auth-submit-btn");
 const authError = document.getElementById("auth-error");
 const authOfflineBtn = document.getElementById("auth-offline-btn");
 const pageTitle = document.getElementById("page-title");
@@ -239,16 +241,38 @@ function bindEvents() {
 
   authForm.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const key = authInput.value.trim();
-    if (key.length < 16) {
-      showAuthGate("A API Key deve ter pelo menos 16 caracteres.");
+    const username = authUserInput.value.trim();
+    const password = authPassInput.value;
+    if (!username || !password) {
+      showAuthGate("Informe seu usuário e senha.");
       return;
     }
-    offlineMode = false;
-    setApiKey(key);
-    hideAuthGate();
-    await refreshHealth();
-    await navigate(currentSlug);
+    authSubmitBtn.disabled = true;
+    authSubmitBtn.textContent = "Entrando...";
+    try {
+      const resp = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ username, password }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        showAuthGate(data.detail || "Usuário ou senha inválidos.");
+        return;
+      }
+      offlineMode = false;
+      clearApiKey();
+      authPassInput.value = "";
+      hideAuthGate();
+      await refreshHealth();
+      await navigate(currentSlug);
+    } catch {
+      showAuthGate("Não foi possível conectar ao servidor.");
+    } finally {
+      authSubmitBtn.disabled = false;
+      authSubmitBtn.textContent = "Entrar";
+    }
   });
 
   authOfflineBtn.addEventListener("click", async () => {
@@ -271,8 +295,13 @@ function bindEvents() {
   btnLogout.addEventListener("click", async () => {
     offlineMode = false;
     clearApiKey();
+    try {
+      await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" });
+    } catch {
+      // ignora erro de rede no logout
+    }
     await clearAllOfflineData();
-    showAuthGate("Cache offline e chave de sessão removidos.");
+    showAuthGate("Sessão encerrada e cache offline removido.");
   });
 
   window.addEventListener("online", () => {
@@ -282,9 +311,19 @@ function bindEvents() {
 
   onUnauthorized(() => {
     if (offlineMode) return;
-    showAuthGate("Chave ausente ou inválida (401/403).");
+    showAuthGate("Sessão expirada ou não autenticada. Faça login novamente.");
   });
   onOfflineSnapshot((isOff, savedAt) => showOfflineBanner(isOff, savedAt));
+}
+
+async function hasActiveSession() {
+  if (getApiKey()) return true;
+  try {
+    const resp = await fetch("/api/auth/me", { credentials: "same-origin", cache: "no-store" });
+    return resp.ok;
+  } catch {
+    return false;
+  }
 }
 
 async function bootstrap() {
@@ -296,7 +335,8 @@ async function bootstrap() {
   renderMenuPopover();
 
   await refreshHealth();
-  if (!getApiKey()) {
+  const authenticated = await hasActiveSession();
+  if (!authenticated) {
     showAuthGate();
     return;
   }
