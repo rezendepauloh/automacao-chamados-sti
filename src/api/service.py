@@ -5,6 +5,7 @@ Centraliza consultas e edições parametrizadas com compatibilidade híbrida (Po
 """
 
 import logging
+import os
 from contextlib import contextmanager
 from datetime import datetime
 from typing import Any, Dict, Iterable, List, Optional, Tuple
@@ -660,6 +661,7 @@ def query_oxe_ramais(search: Optional[str] = None, limit: int = 2000) -> Dict[st
                 "cat_rede_publica": _first_non_empty(fields, "cat_rede_pública", "cat_rede_publica", "categoria_rede_publica", "public_network_category"),
                 "categoria_dispositivo": _first_non_empty(fields, "categoria_dispositivo", "categoria_do_dispositivo", "categoria"),
                 "tipo_estacao": _first_non_empty(fields, "tipo_de_estacao", "tipo_estacao", "station_type", "tipo"),
+                "funcao_role": _first_non_empty(fields, "funcao_role", "set_role", "role"),
                 "all_fields": fields,
             }
             all_items.append(item)
@@ -682,7 +684,13 @@ def query_oxe_ramais(search: Optional[str] = None, limit: int = 2000) -> Dict[st
     else:
         filtered = all_items
 
-    return {"items": filtered[:safe_limit], "summary": summary, "count": len(filtered[:safe_limit])}
+    oxe_url = os.getenv("OXE_URL", "").strip()
+    return {
+        "items": filtered[:safe_limit],
+        "summary": summary,
+        "count": len(filtered[:safe_limit]),
+        "oxe_url": oxe_url,
+    }
 
 
 def _is_printer_status_ok(status: str) -> bool:
@@ -777,10 +785,18 @@ def query_ramais_mpms(search: Optional[str] = None, limit: int = 500) -> Dict[st
     return {"items": items, "count": len(items)}
 
 
-def query_unidades_mpms(search: Optional[str] = None, limit: int = 500) -> Dict[str, Any]:
-    safe_limit = max(1, min(int(limit), 2000))
+def query_unidades_mpms(search: Optional[str] = None, limit: int = 2000) -> Dict[str, Any]:
+    safe_limit = max(1, min(int(limit), 5000))
     items: List[Dict[str, Any]] = []
+    manual_lookup: Dict[tuple, int] = {}
     with _db_cursor() as (_, cursor):
+        try:
+            cursor.execute("SELECT id, COALESCE(cidade, ''), COALESCE(tipo, ''), COALESCE(setor, '') FROM unidades_manuais")
+            for mr in cursor.fetchall():
+                manual_lookup[(_clean_str(mr[1]), _clean_str(mr[2]), _clean_str(mr[3]))] = int(mr[0])
+        except Exception:
+            manual_lookup = {}
+
         if search and search.strip():
             q = f"%{search.strip().lower()}%"
             cursor.execute(
@@ -809,18 +825,25 @@ def query_unidades_mpms(search: Optional[str] = None, limit: int = 500) -> Dict[
                 (safe_limit,),
             )
         for r in cursor.fetchall():
+            cidade = _clean_str(r[1])
+            tipo = _clean_str(r[2])
+            setor = _clean_str(r[3])
+            manual_id = manual_lookup.get((cidade, tipo, setor))
+            origem_raw = _clean_str(r[9])
+            origem = "📌 Manual" if manual_id is not None else (origem_raw or "🌐 Portal Web")
             items.append(
                 {
                     "id": int(r[0]),
-                    "cidade": _clean_str(r[1]),
-                    "tipo": _clean_str(r[2]),
-                    "setor": _clean_str(r[3]),
+                    "cidade": cidade,
+                    "tipo": tipo,
+                    "setor": setor,
                     "sigla": _clean_str(r[4]),
                     "titular": _clean_str(r[5]),
                     "unidade_predio": _clean_str(r[6]),
                     "telefone": _clean_str(r[7]),
                     "url": _clean_str(r[8]),
-                    "origem": _clean_str(r[9]),
+                    "origem": origem,
+                    "manual_id": manual_id,
                 }
             )
     return {"items": items, "count": len(items)}
@@ -1011,6 +1034,26 @@ def query_notificacoes(limit: int = 200) -> Dict[str, Any]:
     """Retorna notificações recentes do sistema."""
     items = _fetch_table_rows("notificacoes", limit=limit)
     return {"count": len(items), "items": items}
+
+
+def query_ad_cache(limit: int = 2000) -> Dict[str, Any]:
+    """Retorna tabelas de cache local do Active Directory (usuários, computadores, grupos e OUs)."""
+    users = _fetch_table_rows("ad_cache_users", limit=limit)
+    computers = _fetch_table_rows("ad_cache_computers", limit=limit)
+    groups = _fetch_table_rows("ad_cache_groups", limit=limit)
+    ous = _fetch_table_rows("ad_cache_ous", limit=limit)
+    return {
+        "users": users,
+        "computers": computers,
+        "groups": groups,
+        "ous": ous,
+        "counts": {
+            "users": len(users),
+            "computers": len(computers),
+            "groups": len(groups),
+            "ous": len(ous),
+        },
+    }
 
 
 def query_senhas_metadata(search: Optional[str] = None, limit: int = 200) -> Dict[str, Any]:

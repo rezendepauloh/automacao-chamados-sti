@@ -308,17 +308,248 @@ def _build_infra_router() -> APIRouter:
     async def oxe_list_endpoint(search: Optional[str] = None, limit: int = Query(default=2000, ge=1, le=20000)):
         return service.query_oxe_ramais(search=search, limit=limit)
 
+    @router.get("/oxe/sync/stream")
+    async def oxe_sync_stream():
+        import asyncio
+        import sys
+        from fastapi.responses import StreamingResponse
+
+        async def event_gen():
+            env = dict(os.environ)
+            env["PYTHONUNBUFFERED"] = "1"
+            steps = [
+                ("Coleta OXE (src/scrapers/oxe_scraper.py)", [sys.executable, "src/scrapers/oxe_scraper.py"]),
+                ("Pré-processamento OXE (src/preprocess_oxe.py)", [sys.executable, "src/preprocess_oxe.py"]),
+            ]
+            last_rc = 0
+            for label, cmd in steps:
+                yield f"data: Iniciando {label}...\n\n"
+                try:
+                    proc = await asyncio.create_subprocess_exec(
+                        *cmd,
+                        cwd=str(_PROJECT_ROOT),
+                        stdout=asyncio.subprocess.PIPE,
+                        stderr=asyncio.subprocess.STDOUT,
+                        env=env,
+                    )
+                    assert proc.stdout is not None
+                    while True:
+                        try:
+                            raw_line = await asyncio.wait_for(proc.stdout.readline(), timeout=10.0)
+                        except asyncio.TimeoutError:
+                            if proc.returncode is not None:
+                                break
+                            yield ": keepalive\n\n"
+                            continue
+                        if not raw_line:
+                            break
+                        line = raw_line.decode("utf-8", errors="replace").rstrip("\r\n")
+                        if line:
+                            yield f"data: {line}\n\n"
+                    last_rc = await proc.wait()
+                    if last_rc != 0:
+                        yield f"data: Etapa '{label}' finalizou com exit={last_rc}.\n\n"
+                        break
+                except Exception as exc:
+                    yield f"data: ERRO em {label}: {exc}\n\n"
+                    last_rc = -1
+                    break
+            yield f"event: done\ndata: {last_rc}\n\n"
+
+        return StreamingResponse(
+            event_gen(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+
+    @router.get("/ad")
+    async def ad_cache_endpoint(limit: int = Query(default=2000, ge=1, le=10000)):
+        return service.query_ad_cache(limit=limit)
+
     @router.get("/impressoras")
     async def impressoras_list_endpoint(search: Optional[str] = None):
         return service.query_impressoras(search=search)
 
     @router.get("/ramais")
-    async def ramais_list_endpoint(search: Optional[str] = None, limit: int = Query(default=500, ge=1, le=10000)):
+    async def ramais_list_endpoint(search: Optional[str] = None, limit: int = Query(default=2000, ge=1, le=10000)):
         return service.query_ramais_mpms(search=search, limit=limit)
 
+    @router.get("/ramais/config")
+    async def ramais_config_get():
+        from src.database import get_ramais_config
+        return get_ramais_config()
+
+    @router.put("/ramais/config")
+    async def ramais_config_put(request: Request):
+        from src.database import save_ramais_config
+        body = await request.json()
+        url_interior = str(body.get("interior") or body.get("Interior") or "").strip()
+        url_capital = str(body.get("capital") or body.get("Capital / PGJ") or "").strip()
+        save_ramais_config(url_interior, url_capital)
+        return {"success": True, "Interior": url_interior, "Capital / PGJ": url_capital}
+
+    @router.post("/ramais/upload-pdfs")
+    async def ramais_upload_pdfs(request: Request):
+        from src.scrapers.ramais_scraper import process_uploaded_pdf_files
+        form = await request.form()
+        files_to_proc = {}
+        up_int = form.get("interior")
+        up_cap = form.get("capital")
+        if up_int and hasattr(up_int, "read"):
+            raw = await up_int.read()
+            if raw:
+                files_to_proc["Interior"] = raw
+        if up_cap and hasattr(up_cap, "read"):
+            raw = await up_cap.read()
+            if raw:
+                files_to_proc["Capital / PGJ"] = raw
+        if not files_to_proc:
+            return JSONResponse({"detail": "Envie ao menos um arquivo PDF."}, status_code=400)
+        total = process_uploaded_pdf_files(files_to_proc)
+        return {"success": total > 0, "total": int(total)}
+
+    @router.get("/ramais/sync/stream")
+    async def ramais_sync_stream():
+        import asyncio
+        import sys
+        from fastapi.responses import StreamingResponse
+
+        async def event_gen():
+            env = dict(os.environ)
+            env["PYTHONUNBUFFERED"] = "1"
+            yield "data: Iniciando scraper de Ramais (src/scrapers/ramais_scraper.py)...\n\n"
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    sys.executable,
+                    "src/scrapers/ramais_scraper.py",
+                    cwd=str(_PROJECT_ROOT),
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.STDOUT,
+                    env=env,
+                )
+                assert proc.stdout is not None
+                while True:
+                    try:
+                        raw_line = await asyncio.wait_for(proc.stdout.readline(), timeout=10.0)
+                    except asyncio.TimeoutError:
+                        if proc.returncode is not None:
+                            break
+                        yield ": keepalive\n\n"
+                        continue
+                    if not raw_line:
+                        break
+                    line = raw_line.decode("utf-8", errors="replace").rstrip("\r\n")
+                    if line:
+                        yield f"data: {line}\n\n"
+                rc = await proc.wait()
+                yield f"event: done\ndata: {rc}\n\n"
+            except Exception as exc:
+                yield f"data: ERRO ao executar ramais_scraper.py: {exc}\n\n"
+                yield "event: done\ndata: -1\n\n"
+
+        return StreamingResponse(
+            event_gen(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+
     @router.get("/unidades")
-    async def unidades_list_endpoint(search: Optional[str] = None, limit: int = Query(default=500, ge=1, le=10000)):
+    async def unidades_list_endpoint(search: Optional[str] = None, limit: int = Query(default=2000, ge=1, le=10000)):
         return service.query_unidades_mpms(search=search, limit=limit)
+
+    @router.post("/unidades/manual", status_code=201)
+    async def unidades_manual_create(request: Request):
+        from src.database import add_unidade_manual
+        body = await request.json()
+        cidade = str(body.get("cidade") or "").strip()
+        setor = str(body.get("setor") or "").strip()
+        if not cidade or not setor:
+            return JSONResponse({"detail": "Preencha ao menos Cidade e Nome do Setor."}, status_code=400)
+        add_unidade_manual(
+            cidade=cidade,
+            tipo=str(body.get("tipo") or "Setor Interno").strip(),
+            setor=setor,
+            sigla=str(body.get("sigla") or "").strip(),
+            titular=str(body.get("titular") or "").strip(),
+            unidade_predio=str(body.get("unidade_predio") or "").strip(),
+            telefone=str(body.get("telefone") or "").strip(),
+            url=str(body.get("url") or "").strip(),
+        )
+        return {"success": True, "message": "Setor manual cadastrado com sucesso."}
+
+    @router.patch("/unidades/manual/{manual_id}")
+    async def unidades_manual_update(manual_id: int, request: Request):
+        from src.database import update_unidade_manual_by_id
+        body = await request.json()
+        cidade = str(body.get("cidade") or "").strip()
+        setor = str(body.get("setor") or "").strip()
+        if not cidade or not setor:
+            return JSONResponse({"detail": "Preencha ao menos Cidade e Nome do Setor."}, status_code=400)
+        update_unidade_manual_by_id(
+            manual_id,
+            cidade,
+            str(body.get("tipo") or "Setor Interno").strip(),
+            setor,
+            str(body.get("sigla") or "").strip(),
+            str(body.get("titular") or "").strip(),
+            str(body.get("unidade_predio") or "").strip(),
+            str(body.get("telefone") or "").strip(),
+            str(body.get("url") or "").strip(),
+        )
+        return {"success": True, "message": "Setor manual atualizado com sucesso."}
+
+    @router.delete("/unidades/manual/{manual_id}")
+    async def unidades_manual_delete(manual_id: int):
+        from src.database import delete_unidade_manual
+        delete_unidade_manual(manual_id)
+        return {"success": True, "message": "Setor manual excluído com sucesso."}
+
+    @router.get("/unidades/sync/stream")
+    async def unidades_sync_stream(mode: str = "full"):
+        import asyncio
+        import sys
+        from fastapi.responses import StreamingResponse
+
+        async def event_gen():
+            env = dict(os.environ)
+            env["PYTHONUNBUFFERED"] = "1"
+            cmd = [sys.executable, "src/scrapers/unidades_scraper.py"]
+            if mode == "quick":
+                cmd.append("--quick")
+            yield f"data: Iniciando atualização de unidades ({mode})...\n\n"
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    *cmd,
+                    cwd=str(_PROJECT_ROOT),
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.STDOUT,
+                    env=env,
+                )
+                assert proc.stdout is not None
+                while True:
+                    try:
+                        raw_line = await asyncio.wait_for(proc.stdout.readline(), timeout=10.0)
+                    except asyncio.TimeoutError:
+                        if proc.returncode is not None:
+                            break
+                        yield ": keepalive\n\n"
+                        continue
+                    if not raw_line:
+                        break
+                    line = raw_line.decode("utf-8", errors="replace").rstrip("\r\n")
+                    if line:
+                        yield f"data: {line}\n\n"
+                rc = await proc.wait()
+                yield f"event: done\ndata: {rc}\n\n"
+            except Exception as exc:
+                yield f"data: ERRO ao executar unidades_scraper.py: {exc}\n\n"
+                yield "event: done\ndata: -1\n\n"
+
+        return StreamingResponse(
+            event_gen(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
 
     @router.get("/sccm")
     async def sccm_list_endpoint(search: Optional[str] = None, limit: int = Query(default=200, ge=1, le=10000)):

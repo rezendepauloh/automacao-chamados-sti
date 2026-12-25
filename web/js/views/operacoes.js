@@ -1,35 +1,11 @@
 /**
  * View Fase 3: Operações (Doação & Redistribuição, Garantia e Notificações).
- * Snapshots offline-first via IndexedDB com alternância instantânea por abas.
+ * Snapshots offline-first via IndexedDB com alternância instantânea por abas e paginação.
  */
 
 import { apiFetch } from "../api.js";
-import { escapeHtml } from "../format.js";
-
-function renderTable(rows, emptyMessage) {
-  if (!Array.isArray(rows) || !rows.length) {
-    return `<p class="muted" style="margin:0;">${escapeHtml(emptyMessage)}</p>`;
-  }
-  const cols = Object.keys(rows[0]);
-  return `
-    <div class="table-wrap">
-      <table class="data-table">
-        <thead>
-          <tr>${cols.map((c) => `<th>${escapeHtml(c)}</th>`).join("")}</tr>
-        </thead>
-        <tbody>
-          ${rows
-            .slice(0, 100)
-            .map(
-              (row) =>
-                `<tr>${cols.map((c) => `<td>${escapeHtml(row[c] ?? "—")}</td>`).join("")}</tr>`
-            )
-            .join("")}
-        </tbody>
-      </table>
-    </div>
-  `;
-}
+import { buildKpiGridHtml } from "../components/kpi-cards.js";
+import { mountPaginatedTable } from "../components/pagination.js";
 
 export async function renderOperacoes(container) {
   container.innerHTML = `<div class="card muted">Carregando módulos operacionais...</div>`;
@@ -50,23 +26,19 @@ export async function renderOperacoes(container) {
   let activeTab = "doacoes";
 
   container.innerHTML = `
-    <section class="kpi-grid">
-      <div class="card">
-        <div class="kpi-label">Doação &amp; Redistribuição</div>
-        <div class="kpi-value">${equipamentos.length + entregasDmp.length}</div>
-        <div class="kpi-sub">${equipamentos.length} equipamentos • ${entregasDmp.length} entregas DMP</div>
-      </div>
-      <div class="card">
-        <div class="kpi-label">Controle de Garantia</div>
-        <div class="kpi-value">${garContratos.length + garChamados.length + garAgend.length}</div>
-        <div class="kpi-sub">${garContratos.length} contratos • ${garChamados.length} chamados</div>
-      </div>
-      <div class="card">
-        <div class="kpi-label">Notificações</div>
-        <div class="kpi-value">${notificacoes.length}</div>
-        <div class="kpi-sub">Cache offline disponível</div>
-      </div>
-    </section>
+    ${buildKpiGridHtml([
+      {
+        label: "Doação & Redistribuição",
+        value: equipamentos.length + entregasDmp.length,
+        sub: `${equipamentos.length} equipamentos • ${entregasDmp.length} entregas DMP`,
+      },
+      {
+        label: "Controle de Garantia",
+        value: garContratos.length + garChamados.length + garAgend.length,
+        sub: `${garContratos.length} contratos • ${garChamados.length} chamados`,
+      },
+      { label: "Notificações", value: notificacoes.length, sub: "Cache offline disponível" },
+    ])}
 
     <section class="card">
       <div style="display:flex;flex-wrap:wrap;gap:8px;">
@@ -89,24 +61,54 @@ export async function renderOperacoes(container) {
     if (activeTab === "doacoes") {
       contentEl.innerHTML = `
         <h2 class="section-title" style="margin-top:0;">Equipamentos Doados / Redistribuídos</h2>
-        ${renderTable(equipamentos, "Nenhum equipamento em cache.")}
+        <div id="op-eq-tbl"></div>
         <h2 class="section-title" style="margin-top:20px;">Entregas DMP</h2>
-        ${renderTable(entregasDmp, "Nenhuma entrega DMP em cache.")}
+        <div id="op-dmp-tbl"></div>
       `;
+      mountPaginatedTable(contentEl.querySelector("#op-eq-tbl"), {
+        rows: equipamentos,
+        emptyMessage: "Nenhum equipamento em cache.",
+        pageSize: 25,
+      });
+      mountPaginatedTable(contentEl.querySelector("#op-dmp-tbl"), {
+        rows: entregasDmp,
+        emptyMessage: "Nenhuma entrega DMP em cache.",
+        pageSize: 25,
+      });
     } else if (activeTab === "garantia") {
       contentEl.innerHTML = `
         <h2 class="section-title" style="margin-top:0;">Contratos de Garantia</h2>
-        ${renderTable(garContratos, "Nenhum contrato em cache.")}
+        <div id="op-gc-tbl"></div>
         <h2 class="section-title" style="margin-top:20px;">Chamados de Garantia</h2>
-        ${renderTable(garChamados, "Nenhum chamado de garantia em cache.")}
+        <div id="op-gch-tbl"></div>
         <h2 class="section-title" style="margin-top:20px;">Agendamentos de Garantia</h2>
-        ${renderTable(garAgend, "Nenhum agendamento em cache.")}
+        <div id="op-ga-tbl"></div>
       `;
+      mountPaginatedTable(contentEl.querySelector("#op-gc-tbl"), {
+        rows: garContratos,
+        emptyMessage: "Nenhum contrato em cache.",
+        pageSize: 25,
+      });
+      mountPaginatedTable(contentEl.querySelector("#op-gch-tbl"), {
+        rows: garChamados,
+        emptyMessage: "Nenhum chamado de garantia em cache.",
+        pageSize: 25,
+      });
+      mountPaginatedTable(contentEl.querySelector("#op-ga-tbl"), {
+        rows: garAgend,
+        emptyMessage: "Nenhum agendamento em cache.",
+        pageSize: 25,
+      });
     } else {
       contentEl.innerHTML = `
         <h2 class="section-title" style="margin-top:0;">Central de Notificações</h2>
-        ${renderTable(notificacoes, "Nenhuma notificação em cache.")}
+        <div id="op-not-tbl"></div>
       `;
+      mountPaginatedTable(contentEl.querySelector("#op-not-tbl"), {
+        rows: notificacoes,
+        emptyMessage: "Nenhuma notificação em cache.",
+        pageSize: 25,
+      });
     }
   }
 

@@ -9,6 +9,7 @@
  */
 
 import { apiFetch } from "../api.js";
+import { renderPagination } from "../components/pagination.js";
 import { decryptSecret, encryptSecret } from "../crypto-vault.js";
 import { escapeHtml, formatDateTimeBr } from "../format.js";
 import { listEncryptedVaultItems, saveEncryptedVaultItem } from "../offline-db.js";
@@ -180,6 +181,9 @@ export async function renderCofre(container) {
         });
       });
     } else if (activeTab === "server_vault") {
+      let srvPage = 1;
+      let srvPageSize = 25;
+
       body.innerHTML = `
         <section class="card">
           <h2 class="section-title" style="margin-top:0;">Cofre do Servidor (PostgreSQL • Fail-Closed)</h2>
@@ -191,57 +195,85 @@ export async function renderCofre(container) {
           <div class="table-wrap">
             <table class="data-table">
               <thead><tr><th>Título</th><th>Categoria</th><th>Usuário</th><th>Senha</th><th>Ação</th></tr></thead>
-              <tbody>
-                ${serverMeta.length
-                  ? serverMeta
-                      .map(
-                        (item) => `
-                        <tr>
-                          <td><strong>${escapeHtml(item.titulo)}</strong></td>
-                          <td><span class="nav-badge">${escapeHtml(item.categoria || "—")}</span></td>
-                          <td class="mono">${escapeHtml(item.usuario || "—")}</td>
-                          <td class="mono" data-srv-slot="${escapeHtml(item.id)}">••••••••</td>
-                          <td><button class="btn" data-srv-reveal="${escapeHtml(item.id)}">👁️ Ver senha</button></td>
-                        </tr>`
-                      )
-                      .join("")
-                  : `<tr><td colspan="5" class="muted">${serverErr ? "Exige backend online autenticado." : "Nenhum registro no cofre do servidor."}</td></tr>`}
-              </tbody>
+              <tbody id="srv-vault-tbody"></tbody>
             </table>
           </div>
+          <div id="srv-vault-pagination"></div>
         </section>
       `;
 
-      body.querySelectorAll("button[data-srv-reveal]").forEach((btn) => {
-        btn.addEventListener("click", async () => {
-          const itemId = btn.dataset.srvReveal;
-          const slot = body.querySelector(`[data-srv-slot="${CSS.escape(itemId)}"]`);
-          if (!slot) return;
-          if (slot.dataset.revealed === "true") {
-            slot.textContent = "••••••••";
-            slot.dataset.revealed = "false";
-            btn.textContent = "👁️ Ver senha";
-            return;
-          }
-          btn.disabled = true;
-          try {
-            const res = await apiFetch(`/api/v1/senhas/${encodeURIComponent(itemId)}/reveal`, {
-              method: "POST",
-              requireOnline: true,
-              offlineCache: false,
-            });
-            slot.textContent = res.data?.secret || "—";
-            slot.dataset.revealed = "true";
-            btn.textContent = "🙈 Ocultar";
-            scheduleAutoHide(slot);
-          } catch (err) {
-            setFeedback(err.message, true);
-            await render();
-          } finally {
-            btn.disabled = false;
-          }
+      const srvTbody = body.querySelector("#srv-vault-tbody");
+      const srvPgEl = body.querySelector("#srv-vault-pagination");
+
+      function drawServerVault() {
+        const totalPages = Math.max(1, Math.ceil(serverMeta.length / srvPageSize));
+        if (srvPage > totalPages) srvPage = totalPages;
+        const start = (srvPage - 1) * srvPageSize;
+        const pageItems = serverMeta.slice(start, start + srvPageSize);
+
+        srvTbody.innerHTML = pageItems.length
+          ? pageItems
+              .map(
+                (item) => `
+                <tr>
+                  <td><strong>${escapeHtml(item.titulo)}</strong></td>
+                  <td><span class="nav-badge">${escapeHtml(item.categoria || "—")}</span></td>
+                  <td class="mono">${escapeHtml(item.usuario || "—")}</td>
+                  <td class="mono" data-srv-slot="${escapeHtml(item.id)}">••••••••</td>
+                  <td><button class="btn" data-srv-reveal="${escapeHtml(item.id)}">👁️ Ver senha</button></td>
+                </tr>`
+              )
+              .join("")
+          : `<tr><td colspan="5" class="muted">${serverErr ? "Exige backend online autenticado." : "Nenhum registro no cofre do servidor."}</td></tr>`;
+
+        srvTbody.querySelectorAll("button[data-srv-reveal]").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            const itemId = btn.dataset.srvReveal;
+            const slot = srvTbody.querySelector(`[data-srv-slot="${CSS.escape(itemId)}"]`);
+            if (!slot) return;
+            if (slot.dataset.revealed === "true") {
+              slot.textContent = "••••••••";
+              slot.dataset.revealed = "false";
+              btn.textContent = "👁️ Ver senha";
+              return;
+            }
+            btn.disabled = true;
+            try {
+              const res = await apiFetch(`/api/v1/senhas/${encodeURIComponent(itemId)}/reveal`, {
+                method: "POST",
+                requireOnline: true,
+                offlineCache: false,
+              });
+              slot.textContent = res.data?.secret || "—";
+              slot.dataset.revealed = "true";
+              btn.textContent = "🙈 Ocultar";
+              scheduleAutoHide(slot);
+            } catch (err) {
+              setFeedback(err.message, true);
+              await render();
+            } finally {
+              btn.disabled = false;
+            }
+          });
         });
-      });
+
+        renderPagination(srvPgEl, {
+          totalItems: serverMeta.length,
+          page: srvPage,
+          pageSize: srvPageSize,
+          onPageChange: (next) => {
+            srvPage = next;
+            drawServerVault();
+          },
+          onPageSizeChange: (nextSize) => {
+            srvPageSize = nextSize;
+            srvPage = 1;
+            drawServerVault();
+          },
+        });
+      }
+
+      drawServerVault();
     } else {
       body.innerHTML = `
         <section class="card">

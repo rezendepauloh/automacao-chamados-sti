@@ -4,7 +4,8 @@
  */
 
 import { apiFetch } from "../api.js";
-import { escapeHtml } from "../format.js";
+import { buildKpiGridHtml } from "../components/kpi-cards.js";
+import { mountPaginatedTable } from "../components/pagination.js";
 
 const MODE_LABELS = {
   cache_only: "Cache offline (leitura)",
@@ -32,32 +33,31 @@ export async function renderModulosExtra(container) {
   ];
 
   container.innerHTML = `
-    <section class="kpi-grid">
-      ${cards
-        .map((c) => {
-          const info = resumo[c.key] || {};
-          const mode = MODE_LABELS[info.status] || "Online / Cache";
-          return `
-            <div class="card">
-              <div class="kpi-label">${c.icon} ${escapeHtml(c.title)}</div>
-              <div style="font-size:0.95rem;font-weight:600;margin:6px 0;">${escapeHtml(mode)}</div>
-              <div class="kpi-sub">${escapeHtml(info.descricao || "Integrado ao shell PWA.")}</div>
-            </div>
-          `;
-        })
-        .join("")}
-    </section>
+    ${buildKpiGridHtml(
+      cards.map((c) => {
+        const info = resumo[c.key] || {};
+        return {
+          icon: c.icon,
+          label: c.title,
+          value: MODE_LABELS[info.status] || "Online / Cache",
+          sub: info.descricao || "Integrado ao shell PWA.",
+          compact: true,
+        };
+      })
+    )}
 
     <section class="card">
       <div class="section-header">
         <h2 class="section-title">📜 Portarias da Bancada</h2>
         <span class="nav-badge">${portarias.length} registros</span>
       </div>
-      ${
-        portarias.length
-          ? `<div class="table-wrap"><table class="data-table"><thead><tr>${Object.keys(portarias[0]).map((k) => `<th>${escapeHtml(k)}</th>`).join("")}</tr></thead><tbody>${portarias.slice(0, 50).map((r) => `<tr>${Object.keys(portarias[0]).map((k) => `<td>${escapeHtml(r[k] ?? "—")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`
-          : `<p class="muted" style="margin:0;">Nenhuma portaria em cache no momento.</p>`
-      }
+      <div id="mod-portarias-tbl"></div>
     </section>
   `;
+
+  mountPaginatedTable(container.querySelector("#mod-portarias-tbl"), {
+    rows: portarias,
+    emptyMessage: "Nenhuma portaria em cache no momento.",
+    pageSize: 25,
+  });
 }

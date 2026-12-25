@@ -6,6 +6,8 @@
  * - Seletor de itens por página (ex.: 25 / 50 / 100 / 200)
  */
 
+import { escapeHtml } from "../format.js";
+
 function buildPageWindow(current, total, maxVisible = 7) {
   if (total <= maxVisible) {
     return Array.from({ length: total }, (_, i) => i + 1);
@@ -118,4 +120,94 @@ export function renderPagination(
       if (typeof onPageSizeChange === "function") onPageSizeChange(nextSize);
     });
   }
+}
+
+/**
+ * Monta uma tabela completa com paginação no rodapé dentro de `targetEl`.
+ * @param {HTMLElement} targetEl
+ * @param {object} opts
+ * @param {Array<object>} opts.rows
+ * @param {Array<{ key?: string, label: string, render?: (row: object) => string }>} [opts.columns]
+ * @param {string} [opts.emptyMessage="Nenhum registro encontrado."]
+ * @param {number} [opts.pageSize=25]
+ * @param {number[]} [opts.pageSizes=[25, 50, 100, 200]]
+ */
+export function mountPaginatedTable(
+  targetEl,
+  {
+    rows = [],
+    columns = null,
+    emptyMessage = "Nenhum registro encontrado.",
+    pageSize = 25,
+    pageSizes = [25, 50, 100, 200],
+  } = {}
+) {
+  if (!targetEl) return;
+  const safeRows = Array.isArray(rows) ? rows : [];
+  if (!safeRows.length) {
+    targetEl.innerHTML = `<p class="muted" style="margin:0;">${escapeHtml(emptyMessage)}</p>`;
+    return;
+  }
+
+  const cols =
+    Array.isArray(columns) && columns.length
+      ? columns
+      : Object.keys(safeRows[0]).map((k) => ({
+          key: k,
+          label: k,
+          render: (r) => `<td>${escapeHtml(r[k] ?? "—")}</td>`,
+        }));
+
+  let currentPage = 1;
+  let currentSize = pageSize;
+
+  targetEl.innerHTML = `
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>${cols.map((c) => `<th>${escapeHtml(c.label)}</th>`).join("")}</tr>
+        </thead>
+        <tbody data-pt-tbody></tbody>
+      </table>
+    </div>
+    <div data-pt-pagination></div>
+  `;
+
+  const tbody = targetEl.querySelector("[data-pt-tbody]");
+  const pgEl = targetEl.querySelector("[data-pt-pagination]");
+
+  function draw() {
+    const totalPages = Math.max(1, Math.ceil(safeRows.length / currentSize));
+    if (currentPage > totalPages) currentPage = totalPages;
+    const start = (currentPage - 1) * currentSize;
+    const slice = safeRows.slice(start, start + currentSize);
+
+    tbody.innerHTML = slice
+      .map(
+        (row) =>
+          `<tr>${cols
+            .map((c) => (typeof c.render === "function" ? c.render(row) : `<td>${escapeHtml(row[c.key] ?? "—")}</td>`))
+            .join("")}</tr>`
+      )
+      .join("");
+
+    renderPagination(pgEl, {
+      totalItems: safeRows.length,
+      page: currentPage,
+      pageSize: currentSize,
+      pageSizes,
+      onPageChange: (nextPage) => {
+        currentPage = nextPage;
+        draw();
+        targetEl.querySelector(".table-wrap")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      },
+      onPageSizeChange: (nextSize) => {
+        currentSize = nextSize;
+        currentPage = 1;
+        draw();
+      },
+    });
+  }
+
+  draw();
 }

@@ -61,7 +61,40 @@ code, pre, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, m
   height: 100vh;
   overflow-y: auto;
 }
+.sidebar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 4px 12px;
+  border-bottom: 1px solid var(--card-border);
+}
+.sidebar-close-btn {
+  flex-shrink: 0;
+  padding: 4px 8px;
+  line-height: 1;
+}
 .sidebar-content { display: flex; flex-direction: column; gap: 10px; }
+.sidebar-empty-card {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px dashed var(--card-border);
+  background: rgba(255, 255, 255, 0.02);
+}
+.sidebar-toggle-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+  display: inline-flex !important;
+  align-items: center;
+  gap: 6px;
+}
+.sidebar-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(2px);
+  z-index: 45;
+}
 .sidebar-footer {
   margin-top: auto;
   padding-top: 12px;
@@ -162,6 +195,7 @@ code, pre, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, m
 .card:hover { border-color: var(--card-border-hover); }
 .kpi-label { font-size: 0.76rem; color: var(--text-muted); margin-bottom: 4px; }
 .kpi-value { font-size: 1.5rem; font-weight: 700; }
+.kpi-value-compact { font-size: 0.95rem; font-weight: 600; margin: 6px 0; }
 .kpi-sub { font-size: 0.74rem; color: var(--text-muted); margin-top: 3px; }
 .section-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
 .section-title { margin: 0; font-size: 0.98rem; font-weight: 600; }
@@ -236,10 +270,15 @@ table.data-table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
 @media (max-width: 900px) {
   .app-shell { grid-template-columns: 1fr; }
   .sidebar {
-    position: fixed; left: -100%; top: 0; width: var(--sidebar-width);
-    z-index: 50; transition: left 0.2s ease;
+    position: fixed; left: -100%; top: 0; width: min(var(--sidebar-width), 85vw);
+    height: 100dvh;
+    z-index: 55; transition: left 0.22s ease;
   }
   .sidebar.open { left: 0; box-shadow: 12px 0 40px rgba(0, 0, 0, 0.65); }
-  .topbar, .content { padding-left: 14px; padding-right: 14px; }
+  .topbar, .content { padding-left: 12px; padding-right: 12px; }
+  .sidebar-toggle-btn { padding: 7px 10px; }
   .status-pill { display: none; }
+}
+@media (max-width: 480px) {
+  .sb-toggle-label { display: none; }
 }

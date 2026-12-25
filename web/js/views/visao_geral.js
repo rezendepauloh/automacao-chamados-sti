@@ -5,6 +5,7 @@
  */
 
 import { apiFetch, checkHealth, syncAllTier1Snapshots } from "../api.js";
+import { buildKpiGridHtml } from "../components/kpi-cards.js";
 import { escapeHtml, formatRelativeTime } from "../format.js";
 import { getOfflineSnapshotCount, getSyncMeta, listSnapshotKeys } from "../offline-db.js";
 
@@ -38,27 +39,25 @@ export async function renderVisaoGeral(container, { onSyncComplete }) {
     : `<tr><td colspan="2" class="muted">Nenhum snapshot salvo ainda. Clique em <strong>Sincronizar Cache</strong>.</td></tr>`;
 
   container.innerHTML = `
-    <section class="kpi-grid">
-      <div class="card">
-        <div class="kpi-label">Backend FastAPI</div>
-        <div class="kpi-value" style="color:${health.online ? "var(--primary-color)" : "var(--warning-color)"};">
-          ${health.online ? "Online" : "Offline"}
-        </div>
-        <div class="kpi-sub">${health.online ? `Banco: ${escapeHtml(health.data?.db_type || "ok")}` : "Operando via cache local"}</div>
-      </div>
-
-      <div class="card">
-        <div class="kpi-label">Snapshots no IndexedDB</div>
-        <div class="kpi-value">${snapshotCount}</div>
-        <div class="kpi-sub">Último sync: ${escapeHtml(formatRelativeTime(lastFullSync))}</div>
-      </div>
-
-      <div class="card">
-        <div class="kpi-label">Versão da API</div>
-        <div class="kpi-value mono">${escapeHtml(apiInfo?.version || "—")}</div>
-        <div class="kpi-sub">${infoFromCache ? "Lido do cache offline" : apiError ? escapeHtml(apiError) : "FastAPI + Uvicorn"}</div>
-      </div>
-    </section>
+    ${buildKpiGridHtml([
+      {
+        label: "Backend FastAPI",
+        value: health.online ? "Online" : "Offline",
+        color: health.online ? "var(--primary-color)" : "var(--warning-color)",
+        sub: health.online ? `Banco: ${health.data?.db_type || "ok"}` : "Operando via cache local",
+      },
+      {
+        label: "Snapshots no IndexedDB",
+        value: snapshotCount,
+        sub: `Último sync: ${formatRelativeTime(lastFullSync)}`,
+      },
+      {
+        label: "Versão da API",
+        value: apiInfo?.version || "—",
+        mono: true,
+        sub: infoFromCache ? "Lido do cache offline" : apiError || "FastAPI + Uvicorn",
+      },
+    ])}
 
     <section class="card">
       <div class="section-header">

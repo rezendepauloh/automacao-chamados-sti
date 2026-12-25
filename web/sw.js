@@ -6,7 +6,7 @@
  * - Suporta limpeza de CACHE_API sob comando de logout via postMessage
  */
 
-const CACHE_STATIC = "bancada-static-v8";
+const CACHE_STATIC = "bancada-static-v11";
 const CACHE_API = "bancada-api-v1";
 
 const APP_SHELL = [
@@ -20,11 +20,19 @@ const APP_SHELL = [
   "/js/offline-db.js",
   "/js/crypto-vault.js",
   "/js/format.js",
+  "/js/components/sidebar.js",
+  "/js/components/kpi-cards.js",
+  "/js/components/pagination.js",
+  "/js/components/live-log-accordion.js",
   "/js/views/visao_geral.js",
   "/js/views/chamados.js",
   "/js/views/ramais.js",
   "/js/views/faqs.js",
   "/js/views/escalas.js",
+  "/js/views/oxe.js",
+  "/js/views/sccm.js",
+  "/js/views/impressoras.js",
+  "/js/views/active_directory.js",
   "/js/views/infra_cache.js",
   "/js/views/operacoes.js",
   "/js/views/modulos_extra.js",

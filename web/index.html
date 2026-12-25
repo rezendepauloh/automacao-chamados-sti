@@ -58,31 +58,25 @@
     </div>
   </div>
 
-  <!-- App Shell: Sidebar esquerda retrátil (filtros da página) + Header com popover "☰ Menu" no topo direito -->
+  <!-- App Shell: Componente Sidebar esquerda retrátil + Header com popover "☰ Menu" no topo direito -->
   <div class="app-shell" id="app-shell">
-    <aside id="sidebar" class="sidebar">
-      <div class="brand">
-        <img src="/icon.svg" alt="Bancada STI" />
-        <div>
-          <div class="brand-title">Bancada STI</div>
-          <div class="brand-sub">MPMS • Filtros &amp; Ações</div>
-        </div>
-      </div>
-
-      <div id="sidebar-content" class="sidebar-content">
-        <p class="muted" style="font-size:0.82rem;margin:0;">Filtros contextuais da aba ativa aparecerão aqui.</p>
-      </div>
-
-      <div class="sidebar-footer">
-        <button id="btn-sync-all" class="btn btn-primary" type="button">↻ Sincronizar Cache</button>
-        <button id="btn-logout" class="btn btn-danger" type="button">Limpar Cache &amp; Sair</button>
-      </div>
-    </aside>
+    <aside id="sidebar" class="sidebar" aria-label="Menu lateral de filtros e ações"></aside>
 
     <div class="main-area">
       <header class="topbar">
         <div class="topbar-left">
-          <button id="sidebar-toggle" class="btn" type="button" title="Expandir/Recolher barra lateral" aria-label="Alternar barra lateral">⟨⟩</button>
+          <button
+            id="sidebar-toggle"
+            class="btn sidebar-toggle-btn"
+            type="button"
+            title="Ocultar/Mostrar menu lateral"
+            aria-label="Alternar menu lateral"
+            aria-controls="sidebar"
+            aria-expanded="true"
+          >
+            <span class="sb-toggle-icon" aria-hidden="true">«</span>
+            <span class="sb-toggle-label">Ocultar</span>
+          </button>
           <h1 id="page-title" class="page-title">📋 Painel de Chamados</h1>
         </div>
 

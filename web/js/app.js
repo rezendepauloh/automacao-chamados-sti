@@ -15,16 +15,20 @@ import {
   setApiKey,
   syncAllTier1Snapshots,
 } from "./api.js";
+import { createSidebar } from "./components/sidebar.js";
 import { escapeHtml, formatRelativeTime } from "./format.js";
 import { clearAllOfflineData } from "./offline-db.js";
+import { renderActiveDirectory } from "./views/active_directory.js";
 import { renderChamados } from "./views/chamados.js";
 import { renderCofre } from "./views/cofre.js";
 import { renderEscalas } from "./views/escalas.js";
 import { renderFaqs } from "./views/faqs.js";
-import { renderInfraCache } from "./views/infra_cache.js";
+import { renderImpressoras } from "./views/impressoras.js";
 import { renderModulosExtra } from "./views/modulos_extra.js";
 import { renderOperacoes } from "./views/operacoes.js";
+import { renderOxe } from "./views/oxe.js";
 import { renderRamais } from "./views/ramais.js";
+import { renderSccm } from "./views/sccm.js";
 import { renderVisaoGeral } from "./views/visao_geral.js";
 
 // Mesmos rótulos e slugs de src/components/header.py
@@ -62,8 +66,7 @@ let currentSlug = "chamados";
 let offlineMode = false;
 
 const appShell = document.getElementById("app-shell");
-const sidebar = document.getElementById("sidebar");
-const sidebarContent = document.getElementById("sidebar-content");
+const sidebarMount = document.getElementById("sidebar");
 const sidebarToggle = document.getElementById("sidebar-toggle");
 const menuPopoverBtn = document.getElementById("menu-popover-btn");
 const menuPopover = document.getElementById("menu-popover");
@@ -81,12 +84,40 @@ const statusPill = document.getElementById("status-pill");
 const statusText = document.getElementById("status-text");
 const offlineBanner = document.getElementById("offline-banner");
 const viewContainer = document.getElementById("view-container");
-const btnSyncAll = document.getElementById("btn-sync-all");
-const btnLogout = document.getElementById("btn-logout");
 const modalBackdrop = document.getElementById("modal-backdrop");
 const modalTitle = document.getElementById("modal-title");
 const modalBody = document.getElementById("modal-body");
 const modalClose = document.getElementById("modal-close");
+
+const sidebarComponent = createSidebar({
+  mountEl: sidebarMount,
+  appShell,
+  toggleBtn: sidebarToggle,
+  onSyncAll: async () => {
+    await syncAllTier1Snapshots();
+    await refreshHealth();
+    if (currentSlug === "visao_geral") {
+      await renderVisaoGeral(viewContainer, {
+        openModal,
+        closeModal,
+        sidebar: sidebarComponent,
+        setSidebarHtml,
+        onSyncComplete: refreshHealth,
+      });
+    }
+  },
+  onLogout: async () => {
+    offlineMode = false;
+    clearApiKey();
+    try {
+      await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" });
+    } catch {
+      // ignora erro de rede no logout
+    }
+    await clearAllOfflineData();
+    showAuthGate("Sessão encerrada e cache offline removido.");
+  },
+});
 
 export function openModal({ title, html }) {
   modalTitle.textContent = title || "Detalhes";
@@ -101,8 +132,9 @@ export function closeModal() {
 }
 
 function setSidebarHtml(html) {
-  sidebarContent.innerHTML = html || `<p class="muted" style="font-size:0.82rem;margin:0;">Sem filtros específicos para esta aba.</p>`;
-  return sidebarContent;
+  return sidebarComponent.setContent(html, {
+    pageTitle: TITLE_BY_SLUG[currentSlug] || "",
+  });
 }
 
 function updateStatusPill(online) {
@@ -167,12 +199,17 @@ async function navigate(slug) {
   url.searchParams.set("tab", currentSlug);
   window.history.replaceState({}, "", url);
 
-  // Reseta sidebar contextual ao trocar de aba
+  // Reseta sidebar contextual ao trocar de aba (e fecha drawer no mobile)
+  sidebarComponent.setSubtitle("MPMS • Filtros & Ações");
   setSidebarHtml("");
+  if (window.innerWidth <= 900) {
+    sidebarComponent.close();
+  }
 
   const ctx = {
     openModal,
     closeModal,
+    sidebar: sidebarComponent,
     setSidebarHtml,
     onSyncComplete: refreshHealth,
   };
@@ -185,11 +222,17 @@ async function navigate(slug) {
     await renderFaqs(viewContainer, ctx);
   } else if (["plantoes", "ferias", "viagens", "calendario-geral"].includes(currentSlug)) {
     await renderEscalas(viewContainer, ctx);
-  } else if (["central-telefonica", "impressoras", "sccm"].includes(currentSlug)) {
-    await renderInfraCache(viewContainer, ctx);
+  } else if (currentSlug === "central-telefonica") {
+    await renderOxe(viewContainer, ctx);
+  } else if (currentSlug === "sccm") {
+    await renderSccm(viewContainer, ctx);
+  } else if (currentSlug === "impressoras") {
+    await renderImpressoras(viewContainer, ctx);
+  } else if (currentSlug === "active-directory") {
+    await renderActiveDirectory(viewContainer, ctx);
   } else if (["redistribuicao", "garantia", "notificacoes"].includes(currentSlug)) {
     await renderOperacoes(viewContainer, ctx);
-  } else if (["portarias", "mapa", "fiscalizacao", "active-directory", "scripts-automacao", "configuracoes"].includes(currentSlug)) {
+  } else if (["portarias", "mapa", "fiscalizacao", "scripts-automacao", "configuracoes"].includes(currentSlug)) {
     await renderModulosExtra(viewContainer, ctx);
   } else if (currentSlug === "senhas") {
     await renderCofre(viewContainer, ctx);
@@ -208,14 +251,6 @@ async function registerServiceWorker() {
 }
 
 function bindEvents() {
-  sidebarToggle.addEventListener("click", () => {
-    if (window.innerWidth <= 900) {
-      sidebar.classList.toggle("open");
-    } else {
-      appShell.classList.toggle("sidebar-collapsed");
-    }
-  });
-
   menuPopoverBtn.addEventListener("click", (e) => {
     e.stopPropagation();
     const open = menuPopover.classList.toggle("hidden") === false;
@@ -280,28 +315,6 @@ function bindEvents() {
     hideAuthGate();
     updateStatusPill(false);
     await navigate(currentSlug);
-  });
-
-  btnSyncAll.addEventListener("click", async () => {
-    btnSyncAll.disabled = true;
-    await syncAllTier1Snapshots();
-    btnSyncAll.disabled = false;
-    await refreshHealth();
-    if (currentSlug === "visao_geral") {
-      await renderVisaoGeral(viewContainer, { onSyncComplete: refreshHealth });
-    }
-  });
-
-  btnLogout.addEventListener("click", async () => {
-    offlineMode = false;
-    clearApiKey();
-    try {
-      await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" });
-    } catch {
-      // ignora erro de rede no logout
-    }
-    await clearAllOfflineData();
-    showAuthGate("Sessão encerrada e cache offline removido.");
   });
 
   window.addEventListener("online", () => {

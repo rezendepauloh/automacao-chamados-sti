@@ -4,6 +4,7 @@
  */
 
 import { apiFetch } from "../api.js";
+import { buildKpiGridHtml } from "../components/kpi-cards.js";
 import { escapeHtml, formatRelativeTime } from "../format.js";
 
 export async function renderFaqs(container) {
@@ -31,13 +32,13 @@ export async function renderFaqs(container) {
   let selectedId = items.length ? items[0].id : null;
 
   container.innerHTML = `
-    <section class="kpi-grid">
-      <div class="card">
-        <div class="kpi-label">Manuais Markdown</div>
-        <div class="kpi-value">${items.length}</div>
-        <div class="kpi-sub">${fromCache ? `Cache (${escapeHtml(formatRelativeTime(savedAt))})` : "Online • FastAPI"}</div>
-      </div>
-    </section>
+    ${buildKpiGridHtml([
+      {
+        label: "Manuais Markdown",
+        value: items.length,
+        sub: fromCache ? `Cache (${formatRelativeTime(savedAt)})` : "Online • FastAPI",
+      },
+    ])}
 
     <section class="card">
       <input id="faq-search" class="input" type="search" placeholder="Buscar manual por título, pasta ou conteúdo..." />

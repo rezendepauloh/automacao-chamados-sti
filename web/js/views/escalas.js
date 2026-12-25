@@ -1,35 +1,11 @@
 /**
  * View Fase 2: Calendário & Escalas (Plantões, Férias, Viagens e Eventos).
- * Leitura offline-first via IndexedDB com alternância instantânea por abas.
+ * Leitura offline-first via IndexedDB com alternância instantânea por abas e paginação.
  */
 
 import { apiFetch } from "../api.js";
-import { escapeHtml } from "../format.js";
-
-function renderGenericTable(rows, emptyMessage) {
-  if (!Array.isArray(rows) || !rows.length) {
-    return `<p class="muted" style="margin:0;">${escapeHtml(emptyMessage)}</p>`;
-  }
-  const cols = Object.keys(rows[0]);
-  return `
-    <div class="table-wrap">
-      <table class="data-table">
-        <thead>
-          <tr>${cols.map((c) => `<th>${escapeHtml(c)}</th>`).join("")}</tr>
-        </thead>
-        <tbody>
-          ${rows
-            .slice(0, 100)
-            .map(
-              (row) =>
-                `<tr>${cols.map((c) => `<td>${escapeHtml(row[c] ?? "—")}</td>`).join("")}</tr>`
-            )
-            .join("")}
-        </tbody>
-      </table>
-    </div>
-  `;
-}
+import { buildKpiGridHtml } from "../components/kpi-cards.js";
+import { mountPaginatedTable } from "../components/pagination.js";
 
 export async function renderEscalas(container) {
   container.innerHTML = `<div class="card muted">Carregando escalas e calendário...</div>`;
@@ -50,28 +26,16 @@ export async function renderEscalas(container) {
   let activeTab = "plantoes";
 
   container.innerHTML = `
-    <section class="kpi-grid">
-      <div class="card">
-        <div class="kpi-label">Plantões</div>
-        <div class="kpi-value">${plantoesMat.length + plantoesSem.length}</div>
-        <div class="kpi-sub">${plantoesMat.length} matutino • ${plantoesSem.length} semanal</div>
-      </div>
-      <div class="card">
-        <div class="kpi-label">Férias</div>
-        <div class="kpi-value">${ferias.length}</div>
-        <div class="kpi-sub">Cache offline disponível</div>
-      </div>
-      <div class="card">
-        <div class="kpi-label">Viagens</div>
-        <div class="kpi-value">${viagens.length}</div>
-        <div class="kpi-sub">Cache offline disponível</div>
-      </div>
-      <div class="card">
-        <div class="kpi-label">Eventos Manuais</div>
-        <div class="kpi-value">${eventos.length}</div>
-        <div class="kpi-sub">Calendário unificado</div>
-      </div>
-    </section>
+    ${buildKpiGridHtml([
+      {
+        label: "Plantões",
+        value: plantoesMat.length + plantoesSem.length,
+        sub: `${plantoesMat.length} matutino • ${plantoesSem.length} semanal`,
+      },
+      { label: "Férias", value: ferias.length, sub: "Cache offline disponível" },
+      { label: "Viagens", value: viagens.length, sub: "Cache offline disponível" },
+      { label: "Eventos Manuais", value: eventos.length, sub: "Calendário unificado" },
+    ])}
 
     <section class="card">
       <div style="display:flex;flex-wrap:wrap;gap:8px;">
@@ -95,25 +59,50 @@ export async function renderEscalas(container) {
     if (activeTab === "plantoes") {
       contentEl.innerHTML = `
         <h2 class="section-title" style="margin-top:0;">Plantão Matutino</h2>
-        ${renderGenericTable(plantoesMat, "Nenhum registro de plantão matutino em cache.")}
+        <div id="esc-mat-tbl"></div>
         <h2 class="section-title" style="margin-top:20px;">Plantão Semanal</h2>
-        ${renderGenericTable(plantoesSem, "Nenhum registro de plantão semanal em cache.")}
+        <div id="esc-sem-tbl"></div>
       `;
+      mountPaginatedTable(contentEl.querySelector("#esc-mat-tbl"), {
+        rows: plantoesMat,
+        emptyMessage: "Nenhum registro de plantão matutino em cache.",
+        pageSize: 25,
+      });
+      mountPaginatedTable(contentEl.querySelector("#esc-sem-tbl"), {
+        rows: plantoesSem,
+        emptyMessage: "Nenhum registro de plantão semanal em cache.",
+        pageSize: 25,
+      });
     } else if (activeTab === "ferias") {
       contentEl.innerHTML = `
         <h2 class="section-title" style="margin-top:0;">Férias da Bancada</h2>
-        ${renderGenericTable(ferias, "Nenhum registro de férias em cache.")}
+        <div id="esc-single-tbl"></div>
       `;
+      mountPaginatedTable(contentEl.querySelector("#esc-single-tbl"), {
+        rows: ferias,
+        emptyMessage: "Nenhum registro de férias em cache.",
+        pageSize: 25,
+      });
     } else if (activeTab === "viagens") {
       contentEl.innerHTML = `
         <h2 class="section-title" style="margin-top:0;">Viagens</h2>
-        ${renderGenericTable(viagens, "Nenhum registro de viagem em cache.")}
+        <div id="esc-single-tbl"></div>
       `;
+      mountPaginatedTable(contentEl.querySelector("#esc-single-tbl"), {
+        rows: viagens,
+        emptyMessage: "Nenhum registro de viagem em cache.",
+        pageSize: 25,
+      });
     } else {
       contentEl.innerHTML = `
         <h2 class="section-title" style="margin-top:0;">Eventos do Calendário</h2>
-        ${renderGenericTable(eventos, "Nenhum evento manual em cache.")}
+        <div id="esc-single-tbl"></div>
       `;
+      mountPaginatedTable(contentEl.querySelector("#esc-single-tbl"), {
+        rows: eventos,
+        emptyMessage: "Nenhum evento manual em cache.",
+        pageSize: 25,
+      });
     }
   }
 

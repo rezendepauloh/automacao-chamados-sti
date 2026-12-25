@@ -10,6 +10,7 @@
  */
 
 import { apiFetch } from "../api.js";
+import { buildKpiGridHtml } from "../components/kpi-cards.js";
 import { createLiveLogAccordion } from "../components/live-log-accordion.js";
 import { renderPagination } from "../components/pagination.js";
 import { escapeHtml, formatDateTimeBr, formatRelativeTime } from "../format.js";
@@ -319,23 +320,28 @@ export async function renderChamados(container, ctx = {}) {
   container.innerHTML = `
     <div id="ch-refresh-accordion-mount"></div>
 
-    <section class="kpi-grid">
-      <div class="card">
-        <div class="kpi-label">Total (Filtrados / Base)</div>
-        <div class="kpi-value"><span id="kpi-filtered">0</span> <span class="muted" style="font-size:0.95rem;font-weight:400;">/ <span id="kpi-total">${allItems.length}</span></span></div>
-        <div class="kpi-sub" id="kpi-source">${fromCache ? `Cache offline (${escapeHtml(formatRelativeTime(savedAt))})` : "Atualizado do servidor"}</div>
-      </div>
-      <div class="card">
-        <div class="kpi-label">Abertos (Filtrados)</div>
-        <div class="kpi-value" id="kpi-open" style="color:var(--warning-color);">0</div>
-        <div class="kpi-sub">Filtro instantâneo client-side</div>
-      </div>
-      <div class="card">
-        <div class="kpi-label">Fechados (Filtrados)</div>
-        <div class="kpi-value" id="kpi-closed" style="color:var(--accent-ok);">0</div>
-        <div class="kpi-sub">Botão Abrir → Modal completo</div>
-      </div>
-    </section>
+    ${buildKpiGridHtml([
+      {
+        label: "Total (Filtrados / Base)",
+        valueHtml: `<span id="kpi-filtered">0</span> <span class="muted" style="font-size:0.95rem;font-weight:400;">/ <span id="kpi-total">${allItems.length}</span></span>`,
+        sub: fromCache ? `Cache offline (${formatRelativeTime(savedAt)})` : "Atualizado do servidor",
+        subId: "kpi-source",
+      },
+      {
+        label: "Abertos (Filtrados)",
+        value: 0,
+        valueId: "kpi-open",
+        color: "var(--warning-color)",
+        sub: "Filtro instantâneo client-side",
+      },
+      {
+        label: "Fechados (Filtrados)",
+        value: 0,
+        valueId: "kpi-closed",
+        color: "var(--accent-ok)",
+        sub: "Botão Abrir → Modal completo",
+      },
+    ])}
 
     <section class="card">
       <div class="section-header" style="flex-wrap:wrap;gap:10px;">
