@@ -64,7 +64,7 @@ class ComentarioCreatePayload(BaseModel):
 class ComentariosBatchPayload(BaseModel):
     """Payload para consulta de comentários em lote por lista de IDs."""
 
-    chamado_ids: List[str] = Field(..., min_length=1, max_length=500)
+    chamado_ids: List[str] = Field(..., min_length=1, max_length=50000)
 
 
 class CronUpdatePayload(BaseModel):

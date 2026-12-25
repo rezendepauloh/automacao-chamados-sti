@@ -84,6 +84,7 @@ services:
     init: true
     env_file:
       - .env
+    shm_size: '1gb'
     command: ["sh", "-c", "uvicorn src.api.app:app --host 0.0.0.0 --port ${BANCADA_API_PORT:-8510} --workers 1 --no-server-header"]
     ports:
       - "${BANCADA_API_BIND:-127.0.0.1}:${BANCADA_API_PORT:-8510}:${BANCADA_API_PORT:-8510}"

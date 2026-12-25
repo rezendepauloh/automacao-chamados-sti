@@ -76,7 +76,7 @@ class SecurityAndRateLimitMiddleware(BaseHTTPMiddleware):
 
             # Endpoints de autenticação de sessão (login/logout/me) não exigem API Key prévia
             if not path.startswith("/api/auth/"):
-                from src.auth import COOKIE_NAME, decode_auth_token
+                from src.services.auth_core import COOKIE_NAME, decode_auth_token
 
                 session_token = request.cookies.get(COOKIE_NAME, "")
                 session_user = decode_auth_token(session_token) if session_token else None
@@ -173,7 +173,7 @@ def _build_chamados_router() -> APIRouter:
         from datetime import datetime
         import pandas as pd
         from fastapi.responses import HTMLResponse
-        from src.tabs.chamados import build_chamados_html_report
+        from src.services.chamados_report import build_chamados_html_report
 
         requested_ids = [str(cid).strip() for cid in (payload.chamado_ids or []) if str(cid).strip()]
         if not requested_ids:
@@ -464,7 +464,7 @@ def create_app() -> FastAPI:
     def _build_auth_router() -> APIRouter:
         """Rotas de autenticação por usuário e senha (compatível com sessão do Streamlit)."""
         from pydantic import BaseModel, Field
-        from src.auth import (
+        from src.services.auth_core import (
             COOKIE_NAME,
             SESSION_DURATION_SECONDS,
             check_login_rate_limit,
