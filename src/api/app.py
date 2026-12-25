@@ -556,16 +556,202 @@ def _build_infra_router() -> APIRouter:
         return service.query_sccm_devices(search=search, limit=limit)
 
     @router.get("/plantoes")
-    async def plantoes_list_endpoint(limit: int = Query(default=500, ge=1, le=5000)):
+    async def plantoes_list_endpoint(limit: int = Query(default=2000, ge=1, le=5000)):
         return service.query_plantoes(limit=limit)
 
+    @router.post("/plantoes/import-matutino")
+    async def plantoes_import_matutino(request: Request):
+        import io
+        from src.scrapers.plantoes_scraper import sync_matutino_from_excel
+        form = await request.form()
+        up_file = form.get("file")
+        if not up_file or not hasattr(up_file, "read"):
+            return JSONResponse({"detail": "Envie um arquivo Excel (.xlsx ou .xls)."}, status_code=400)
+        raw = await up_file.read()
+        if not raw:
+            return JSONResponse({"detail": "Arquivo vazio."}, status_code=400)
+        buf = io.BytesIO(raw)
+        buf.name = getattr(up_file, "filename", "matutino.xlsx")
+        count = sync_matutino_from_excel(buf)
+        return {"success": count > 0, "count": int(count)}
+
+    @router.get("/plantoes/sync/stream")
+    async def plantoes_sync_stream():
+        import asyncio
+        import sys
+        from fastapi.responses import StreamingResponse
+
+        async def event_gen():
+            env = dict(os.environ)
+            env["PYTHONUNBUFFERED"] = "1"
+            yield "data: Iniciando sincronização de Plantões (src/scrapers/plantoes_scraper.py)...\n\n"
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    sys.executable,
+                    "src/scrapers/plantoes_scraper.py",
+                    cwd=str(_PROJECT_ROOT),
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.STDOUT,
+                    env=env,
+                )
+                assert proc.stdout is not None
+                while True:
+                    try:
+                        raw_line = await asyncio.wait_for(proc.stdout.readline(), timeout=10.0)
+                    except asyncio.TimeoutError:
+                        if proc.returncode is not None:
+                            break
+                        yield ": keepalive\n\n"
+                        continue
+                    if not raw_line:
+                        break
+                    line = raw_line.decode("utf-8", errors="replace").rstrip("\r\n")
+                    if line:
+                        yield f"data: {line}\n\n"
+                rc = await proc.wait()
+                yield f"event: done\ndata: {rc}\n\n"
+            except Exception as exc:
+                yield f"data: ERRO ao executar plantoes_scraper.py: {exc}\n\n"
+                yield "event: done\ndata: -1\n\n"
+
+        return StreamingResponse(
+            event_gen(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+
     @router.get("/ferias")
-    async def ferias_list_endpoint(limit: int = Query(default=500, ge=1, le=5000)):
+    async def ferias_list_endpoint(limit: int = Query(default=2000, ge=1, le=5000)):
         return service.query_ferias(limit=limit)
 
+    @router.get("/ferias/sync/stream")
+    async def ferias_sync_stream():
+        import asyncio
+        import sys
+        from fastapi.responses import StreamingResponse
+
+        async def event_gen():
+            env = dict(os.environ)
+            env["PYTHONUNBUFFERED"] = "1"
+            yield "data: Iniciando sincronização de Férias (src/syncs/sync_ferias.py)...\n\n"
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    sys.executable,
+                    "src/syncs/sync_ferias.py",
+                    cwd=str(_PROJECT_ROOT),
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.STDOUT,
+                    env=env,
+                )
+                assert proc.stdout is not None
+                while True:
+                    try:
+                        raw_line = await asyncio.wait_for(proc.stdout.readline(), timeout=10.0)
+                    except asyncio.TimeoutError:
+                        if proc.returncode is not None:
+                            break
+                        yield ": keepalive\n\n"
+                        continue
+                    if not raw_line:
+                        break
+                    line = raw_line.decode("utf-8", errors="replace").rstrip("\r\n")
+                    if line:
+                        yield f"data: {line}\n\n"
+                rc = await proc.wait()
+                yield f"event: done\ndata: {rc}\n\n"
+            except Exception as exc:
+                yield f"data: ERRO ao executar sync_ferias.py: {exc}\n\n"
+                yield "event: done\ndata: -1\n\n"
+
+        return StreamingResponse(
+            event_gen(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+
     @router.get("/viagens")
-    async def viagens_list_endpoint(limit: int = Query(default=500, ge=1, le=5000)):
+    async def viagens_list_endpoint(limit: int = Query(default=2000, ge=1, le=5000)):
         return service.query_viagens(limit=limit)
+
+    @router.get("/viagens/sync/stream")
+    async def viagens_sync_stream():
+        import asyncio
+        import sys
+        from fastapi.responses import StreamingResponse
+
+        async def event_gen():
+            env = dict(os.environ)
+            env["PYTHONUNBUFFERED"] = "1"
+            yield "data: Iniciando sincronização de Viagens (src/syncs/sync_viagens.py)...\n\n"
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    sys.executable,
+                    "src/syncs/sync_viagens.py",
+                    cwd=str(_PROJECT_ROOT),
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.STDOUT,
+                    env=env,
+                )
+                assert proc.stdout is not None
+                while True:
+                    try:
+                        raw_line = await asyncio.wait_for(proc.stdout.readline(), timeout=10.0)
+                    except asyncio.TimeoutError:
+                        if proc.returncode is not None:
+                            break
+                        yield ": keepalive\n\n"
+                        continue
+                    if not raw_line:
+                        break
+                    line = raw_line.decode("utf-8", errors="replace").rstrip("\r\n")
+                    if line:
+                        yield f"data: {line}\n\n"
+                rc = await proc.wait()
+                yield f"event: done\ndata: {rc}\n\n"
+            except Exception as exc:
+                yield f"data: ERRO ao executar sync_viagens.py: {exc}\n\n"
+                yield "event: done\ndata: -1\n\n"
+
+        return StreamingResponse(
+            event_gen(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+
+    @router.post("/eventos", status_code=201)
+    async def eventos_create_endpoint(request: Request):
+        from src.database import add_evento_manual
+        body = await request.json()
+        titulo = str(body.get("titulo") or "").strip()
+        data_inicio = str(body.get("data_inicio") or "").strip()
+        if not titulo or not data_inicio:
+            return JSONResponse({"detail": "Informe Título e Data de Início."}, status_code=400)
+        data_fim = str(body.get("data_fim") or data_inicio).strip()
+        descricao = str(body.get("descricao") or "").strip()
+        autor = str(body.get("autor") or "Bancada STI").strip() or "Bancada STI"
+        add_evento_manual(titulo=titulo, data_inicio=data_inicio, data_fim=data_fim, descricao=descricao, autor=autor)
+        return {"success": True, "message": "Evento manual cadastrado com sucesso."}
+
+    @router.delete("/eventos/{evento_id}")
+    async def eventos_delete_endpoint(evento_id: int):
+        from src.database import delete_evento_manual
+        delete_evento_manual(evento_id)
+        return {"success": True, "message": "Evento manual excluído com sucesso."}
+
+    @router.post("/calendario/ics")
+    async def calendario_ics_export(request: Request):
+        from datetime import datetime
+        from fastapi.responses import Response
+        from src.services.ics_export import generate_ics_calendar
+        body = await request.json()
+        events = body.get("events") or []
+        ics_content = generate_ics_calendar(events, calendar_name="Bancada STI - Calendário")
+        filename = f"calendario_bancada_sti_{datetime.now().strftime('%Y%m%d')}.ics"
+        return Response(
+            content=ics_content,
+            media_type="text/calendar; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
 
     @router.get("/eventos")
     async def eventos_list_endpoint(limit: int = Query(default=500, ge=1, le=5000)):
@@ -601,12 +787,137 @@ def _build_infra_router() -> APIRouter:
         )
 
     @router.get("/portarias")
-    async def portarias_list_endpoint(limit: int = Query(default=200, ge=1, le=2000)):
-        return service.query_portarias(limit=limit)
+    async def portarias_list_endpoint(refresh: bool = False):
+        from src.services.portarias_service import fetch_portarias_bancada
+        return fetch_portarias_bancada(force_refresh=refresh)
+
+    @router.get("/portarias/sync/stream")
+    async def portarias_sync_stream():
+        import asyncio
+        import sys
+        from fastapi.responses import StreamingResponse
+        from src.services.portarias_service import clear_portarias_cache
+
+        async def event_gen():
+            env = dict(os.environ)
+            env["PYTHONUNBUFFERED"] = "1"
+            yield "data: Iniciando sincronização de Portarias (src/syncs/sync_portarias.py)...\n\n"
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    sys.executable,
+                    "src/syncs/sync_portarias.py",
+                    cwd=str(_PROJECT_ROOT),
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.STDOUT,
+                    env=env,
+                )
+                assert proc.stdout is not None
+                while True:
+                    try:
+                        raw_line = await asyncio.wait_for(proc.stdout.readline(), timeout=10.0)
+                    except asyncio.TimeoutError:
+                        if proc.returncode is not None:
+                            break
+                        yield ": keepalive\n\n"
+                        continue
+                    if not raw_line:
+                        break
+                    line = raw_line.decode("utf-8", errors="replace").rstrip("\r\n")
+                    if line:
+                        yield f"data: {line}\n\n"
+                rc = await proc.wait()
+                clear_portarias_cache()
+                yield f"event: done\ndata: {rc}\n\n"
+            except Exception as exc:
+                yield f"data: ERRO ao executar sync_portarias.py: {exc}\n\n"
+                yield "event: done\ndata: -1\n\n"
+
+        return StreamingResponse(
+            event_gen(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
 
     @router.get("/modulos/resumo")
     async def modulos_resumo_endpoint():
         return service.query_modulos_resumo()
+
+    @router.get("/mapas/config")
+    async def mapas_config_get():
+        from src.database import get_map_config, get_map_pins
+        from src.services.mapas_service import get_image_dimensions, resolve_safe_map_image
+
+        cfg = get_map_config() or {"predios": []}
+        pins = get_map_pins() or []
+
+        for predio in cfg.get("predios", []):
+            for pav in predio.get("pavimentos", []):
+                img_path = resolve_safe_map_image(pav.get("imagem", ""))
+                if img_path:
+                    w, h = get_image_dimensions(img_path)
+                    pav["width"] = w
+                    pav["height"] = h
+                else:
+                    pav.setdefault("width", 1920)
+                    pav.setdefault("height", 1080)
+
+        return {"config": cfg, "pins": pins}
+
+    @router.get("/mapas/image")
+    async def mapas_image_get(path: str = Query(..., min_length=1)):
+        from src.services.mapas_service import resolve_safe_map_image
+
+        img_path = resolve_safe_map_image(path)
+        if not img_path:
+            return JSONResponse({"detail": "Imagem da planta não encontrada ou caminho inválido."}, status_code=404)
+        return FileResponse(img_path)
+
+    @router.post("/mapas/route")
+    async def mapas_route_post(request: Request):
+        from src.database import get_map_config, get_map_pins
+        from src.services.mapas_service import calculate_dijkstra_route, compute_route_distance_meters
+
+        body = await request.json()
+        predio_id = str(body.get("predio_id") or "").strip()
+        origem_id = str(body.get("origem_id") or "").strip()
+        destino_id = str(body.get("destino_id") or "").strip()
+
+        cfg = get_map_config() or {"predios": []}
+        pins = get_map_pins() or []
+        predio = next((p for p in cfg.get("predios", []) if str(p.get("id")) == predio_id), None)
+        if not predio:
+            return JSONResponse({"detail": "Prédio não encontrado."}, status_code=404)
+
+        start_pin = next((p for p in pins if str(p.get("id")) == origem_id and str(p.get("predio_id")) == predio_id), None)
+        end_pin = next((p for p in pins if str(p.get("id")) == destino_id and str(p.get("predio_id")) == predio_id), None)
+        if not start_pin or not end_pin:
+            return JSONResponse({"detail": "Pin de origem ou destino não encontrado."}, status_code=404)
+
+        caminhos = predio.get("caminhos") or {}
+        nodes = calculate_dijkstra_route(caminhos, start_pin, end_pin)
+        if not nodes:
+            return {"success": False, "path": [], "distance_m": 0.0, "cross_floor": start_pin.get("pavimento_id") != end_pin.get("pavimento_id")}
+
+        dist_m = compute_route_distance_meters(nodes, start_pin, end_pin)
+        return {
+            "success": True,
+            "path": nodes,
+            "distance_m": dist_m,
+            "cross_floor": start_pin.get("pavimento_id") != end_pin.get("pavimento_id"),
+            "start_pin": start_pin,
+            "end_pin": end_pin,
+        }
+
+    @router.put("/mapas/config")
+    async def mapas_config_put(request: Request):
+        from src.database import save_map_config
+
+        body = await request.json()
+        cfg = body.get("config")
+        if not isinstance(cfg, dict) or "predios" not in cfg:
+            return JSONResponse({"detail": "Configuração de mapas inválida."}, status_code=400)
+        save_map_config(cfg)
+        return {"success": True, "message": "Configuração de mapas salva com sucesso."}
 
     return router
 

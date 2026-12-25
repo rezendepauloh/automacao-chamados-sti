@@ -209,6 +209,16 @@ start_system() {
         docker compose build web
     fi
 
+    # Garante bibliotecas frontend offline em web/vendor/ (Zero CDN em runtime)
+    if [ ! -f "web/vendor/fullcalendar/index.global.min.js" ] || [ ! -f "web/vendor/fullcalendar/pt-br.global.min.js" ]; then
+        echo -e "${C_YELLOW}📦 Bibliotecas offline não encontradas em web/vendor/. Baixando agora...${C_RESET}"
+        if command -v uv >/dev/null 2>&1; then
+            uv run python scripts/download_libs.py || echo -e "${C_YELLOW}[AVISO] Não foi possível baixar libs offline agora (fallback nativo ativo).${C_RESET}"
+        elif command -v python3 >/dev/null 2>&1; then
+            python3 scripts/download_libs.py || echo -e "${C_YELLOW}[AVISO] Não foi possível baixar libs offline agora (fallback nativo ativo).${C_RESET}"
+        fi
+    fi
+
     # Inicia os containers (web, db e evolution-api) diretamente sem auto-build desnecessário
     if ! docker compose up -d; then
         echo ""

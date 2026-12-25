@@ -940,14 +940,43 @@ def _fetch_table_rows(table_name: str, limit: int = 500) -> List[Dict[str, Any]]
         return []
 
 
-def query_plantoes(limit: int = 500) -> Dict[str, Any]:
-    """Retorna escalas de plantão matutino e semanal."""
+def query_plantoes(limit: int = 2000) -> Dict[str, Any]:
+    """Retorna escalas de plantão matutino e semanal com marcação de integrantes da Bancada."""
     matutino = _fetch_table_rows("plantoes_matutino", limit=limit)
     semanal = _fetch_table_rows("plantoes_semanal", limit=limit)
+
+    try:
+        from src.services.member_matcher import resolve_bancada_member
+    except Exception:
+        resolve_bancada_member = None
+
+    for row in matutino:
+        serv = str(row.get("servidor") or "").strip()
+        row["is_bancada"] = bool(resolve_bancada_member and serv and resolve_bancada_member(serv) is not None)
+
+    for row in semanal:
+        fields = [
+            str(row.get("manutencao") or "").strip(),
+            str(row.get("service_desk") or "").strip(),
+            str(row.get("infraestrutura") or "").strip(),
+            str(row.get("desenvolvimento") or "").strip(),
+        ]
+        matched = [s for s in fields if resolve_bancada_member and s and resolve_bancada_member(s) is not None]
+        row["is_bancada"] = bool(matched)
+        row["bancada_matches"] = matched
+
+    sharepoint_url = ""
+    try:
+        from src.config import SHAREPOINT_MATUTINO_URL, get_spreadsheet_setting
+        sharepoint_url = get_spreadsheet_setting("SHAREPOINT_MATUTINO_URL", SHAREPOINT_MATUTINO_URL) or ""
+    except Exception:
+        sharepoint_url = os.getenv("SHAREPOINT_MATUTINO_URL", "").strip()
+
     return {
         "count": len(matutino) + len(semanal),
         "matutino": matutino,
         "semanal": semanal,
+        "sharepoint_matutino_url": sharepoint_url,
     }
 
 

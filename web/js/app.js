@@ -19,16 +19,21 @@ import { createSidebar } from "./components/sidebar.js";
 import { escapeHtml, formatRelativeTime } from "./format.js";
 import { clearAllOfflineData } from "./offline-db.js";
 import { renderActiveDirectory } from "./views/active_directory.js";
+import { renderCalendarioGeral } from "./views/calendario_geral.js";
 import { renderChamados } from "./views/chamados.js";
 import { renderCofre } from "./views/cofre.js";
-import { renderEscalas } from "./views/escalas.js";
 import { renderFaqs } from "./views/faqs.js";
+import { renderFerias } from "./views/ferias.js";
 import { renderImpressoras } from "./views/impressoras.js";
+import { renderMapas } from "./views/mapas.js";
 import { renderModulosExtra } from "./views/modulos_extra.js";
 import { renderOperacoes } from "./views/operacoes.js";
 import { renderOxe } from "./views/oxe.js";
+import { renderPlantoes } from "./views/plantoes.js";
+import { renderPortarias } from "./views/portarias.js";
 import { renderRamais } from "./views/ramais.js";
 import { renderSccm } from "./views/sccm.js";
+import { renderViagens } from "./views/viagens.js";
 import { renderVisaoGeral } from "./views/visao_geral.js";
 
 // Mesmos rótulos e slugs de src/components/header.py
@@ -220,8 +225,14 @@ async function navigate(slug) {
     await renderRamais(viewContainer, ctx);
   } else if (currentSlug === "faq") {
     await renderFaqs(viewContainer, ctx);
-  } else if (["plantoes", "ferias", "viagens", "calendario-geral"].includes(currentSlug)) {
-    await renderEscalas(viewContainer, ctx);
+  } else if (currentSlug === "plantoes") {
+    await renderPlantoes(viewContainer, ctx);
+  } else if (currentSlug === "ferias") {
+    await renderFerias(viewContainer, ctx);
+  } else if (currentSlug === "viagens") {
+    await renderViagens(viewContainer, ctx);
+  } else if (currentSlug === "calendario-geral") {
+    await renderCalendarioGeral(viewContainer, ctx);
   } else if (currentSlug === "central-telefonica") {
     await renderOxe(viewContainer, ctx);
   } else if (currentSlug === "sccm") {
@@ -232,7 +243,11 @@ async function navigate(slug) {
     await renderActiveDirectory(viewContainer, ctx);
   } else if (["redistribuicao", "garantia", "notificacoes"].includes(currentSlug)) {
     await renderOperacoes(viewContainer, ctx);
-  } else if (["portarias", "mapa", "fiscalizacao", "scripts-automacao", "configuracoes"].includes(currentSlug)) {
+  } else if (currentSlug === "portarias") {
+    await renderPortarias(viewContainer, ctx);
+  } else if (currentSlug === "mapa") {
+    await renderMapas(viewContainer, ctx);
+  } else if (["fiscalizacao", "scripts-automacao", "configuracoes"].includes(currentSlug)) {
     await renderModulosExtra(viewContainer, ctx);
   } else if (currentSlug === "senhas") {
     await renderCofre(viewContainer, ctx);

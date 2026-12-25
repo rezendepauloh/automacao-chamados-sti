@@ -6,7 +6,7 @@
  * - Suporta limpeza de CACHE_API sob comando de logout via postMessage
  */
 
-const CACHE_STATIC = "bancada-static-v11";
+const CACHE_STATIC = "bancada-static-v16";
 const CACHE_API = "bancada-api-v1";
 
 const APP_SHELL = [
@@ -22,6 +22,7 @@ const APP_SHELL = [
   "/js/format.js",
   "/js/components/sidebar.js",
   "/js/components/kpi-cards.js",
+  "/js/components/calendar.js",
   "/js/components/pagination.js",
   "/js/components/live-log-accordion.js",
   "/js/views/visao_geral.js",
@@ -29,6 +30,12 @@ const APP_SHELL = [
   "/js/views/ramais.js",
   "/js/views/faqs.js",
   "/js/views/escalas.js",
+  "/js/views/plantoes.js",
+  "/js/views/ferias.js",
+  "/js/views/viagens.js",
+  "/js/views/calendario_geral.js",
+  "/js/views/portarias.js",
+  "/js/views/mapas.js",
   "/js/views/oxe.js",
   "/js/views/sccm.js",
   "/js/views/impressoras.js",
@@ -39,8 +46,15 @@ const APP_SHELL = [
   "/js/views/cofre.js",
 ];
 
-// Bibliotecas JS externas opcionais baixadas via 00-iniciar.sh (gitignored)
-const VENDOR_ASSETS = [];
+// Bibliotecas JS externas vendored baixadas via scripts/download_libs.py / 00-iniciar.sh (gitignored)
+const VENDOR_ASSETS = [
+  "/vendor/fullcalendar/index.global.min.js",
+  "/vendor/fullcalendar/pt-br.global.min.js",
+  "/vendor/marked/marked.min.js",
+  "/vendor/dompurify/purify.min.js",
+  "/vendor/leaflet/leaflet.css",
+  "/vendor/leaflet/leaflet.js",
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
