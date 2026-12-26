@@ -6,6 +6,7 @@
 
 import { apiFetch, checkHealth, syncAllTier1Snapshots } from "../api.js";
 import { buildKpiGridHtml } from "../components/kpi-cards.js";
+import { enableTableSort } from "../components/pagination.js";
 import { escapeHtml, formatRelativeTime } from "../format.js";
 import { getOfflineSnapshotCount, getSyncMeta, listSnapshotKeys } from "../offline-db.js";
 
@@ -90,6 +91,7 @@ export async function renderVisaoGeral(container, { onSyncComplete }) {
     </section>
   `;
 
+  enableTableSort(container.querySelector(".data-table"));
   const syncBtn = container.querySelector("#vg-sync-btn");
   const syncLog = container.querySelector("#vg-sync-log");
   if (syncBtn) {

@@ -22,17 +22,22 @@ import { renderActiveDirectory } from "./views/active_directory.js";
 import { renderCalendarioGeral } from "./views/calendario_geral.js";
 import { renderChamados } from "./views/chamados.js";
 import { renderCofre } from "./views/cofre.js";
+import { renderConfiguracoes } from "./views/configuracoes.js";
+import { renderDoacoes } from "./views/doacoes.js";
 import { renderFaqs } from "./views/faqs.js";
 import { renderFerias } from "./views/ferias.js";
+import { renderFiscalizacao } from "./views/fiscalizacao.js";
+import { renderGarantia } from "./views/garantia.js";
 import { renderImpressoras } from "./views/impressoras.js";
 import { renderMapas } from "./views/mapas.js";
 import { renderModulosExtra } from "./views/modulos_extra.js";
-import { renderOperacoes } from "./views/operacoes.js";
+import { renderNotificacoes } from "./views/notificacoes.js";
 import { renderOxe } from "./views/oxe.js";
 import { renderPlantoes } from "./views/plantoes.js";
 import { renderPortarias } from "./views/portarias.js";
 import { renderRamais } from "./views/ramais.js";
 import { renderSccm } from "./views/sccm.js";
+import { renderScriptsAutomacao } from "./views/scripts_automacao.js";
 import { renderViagens } from "./views/viagens.js";
 import { renderVisaoGeral } from "./views/visao_geral.js";
 
@@ -61,7 +66,6 @@ const MENU_ITEMS = [
 const FOOTER_ITEMS = [
   { slug: "configuracoes", label: "⚙️ Configurações" },
   { slug: "notificacoes", label: "🔔 Central de Notificações" },
-  { slug: "visao_geral", label: "📊 Visão Geral (PWA / Cache)" },
 ];
 
 const ALL_ITEMS = [...MENU_ITEMS, ...FOOTER_ITEMS];
@@ -69,12 +73,14 @@ const TITLE_BY_SLUG = Object.fromEntries(ALL_ITEMS.map((i) => [i.slug, i.label])
 
 let currentSlug = "chamados";
 let offlineMode = false;
+let currentUser = null;
 
 const appShell = document.getElementById("app-shell");
 const sidebarMount = document.getElementById("sidebar");
 const sidebarToggle = document.getElementById("sidebar-toggle");
 const menuPopoverBtn = document.getElementById("menu-popover-btn");
 const menuPopover = document.getElementById("menu-popover");
+const menuPopoverUser = document.getElementById("menu-popover-user");
 const menuPopoverItems = document.getElementById("menu-popover-items");
 const menuPopoverFooter = document.getElementById("menu-popover-footer");
 const authGate = document.getElementById("auth-gate");
@@ -101,10 +107,11 @@ const sidebarComponent = createSidebar({
   onSyncAll: async () => {
     await syncAllTier1Snapshots();
     await refreshHealth();
-    if (currentSlug === "visao_geral") {
-      await renderVisaoGeral(viewContainer, {
+    if (currentSlug === "configuracoes") {
+      await renderConfiguracoes(viewContainer, {
         openModal,
         closeModal,
+        navigate,
         sidebar: sidebarComponent,
         setSidebarHtml,
         onSyncComplete: refreshHealth,
@@ -172,11 +179,61 @@ function closeMenuPopover() {
   menuPopoverBtn.setAttribute("aria-expanded", "false");
 }
 
+async function performLogout() {
+  offlineMode = false;
+  currentUser = null;
+  clearApiKey();
+  closeMenuPopover();
+  try {
+    await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" });
+  } catch {
+    // ignora erro de rede no logout
+  }
+  await clearAllOfflineData();
+  renderMenuPopover();
+  showAuthGate("Sessão encerrada e cache offline removido.");
+}
+
 function renderMenuPopover() {
+  if (menuPopoverUser) {
+    if (currentUser) {
+      const displayName = currentUser.display_name || currentUser.username || "Usuário";
+      const username = currentUser.username || "";
+      const role = currentUser.role || "viewer";
+      menuPopoverUser.innerHTML = `
+        <div class="menu-popover-user-info">
+          <span class="menu-popover-user-name">👤 ${escapeHtml(displayName)}</span>
+          <span class="menu-popover-user-meta">${escapeHtml(username)}${username ? " • " : ""}${escapeHtml(role)}</span>
+        </div>
+        <button id="menu-logout-btn" class="menu-logout-btn" type="button" title="Encerrar sessão">🚪 Sair</button>
+      `;
+    } else if (offlineMode) {
+      menuPopoverUser.innerHTML = `
+        <div class="menu-popover-user-info">
+          <span class="menu-popover-user-name">📴 Modo Offline</span>
+          <span class="menu-popover-user-meta">Cache local (IndexedDB)</span>
+        </div>
+        <button id="menu-logout-btn" class="menu-logout-btn" type="button" title="Ir para login">🔑 Entrar</button>
+      `;
+    } else {
+      menuPopoverUser.innerHTML = `
+        <div class="menu-popover-user-info">
+          <span class="menu-popover-user-name">👤 Sessão ativa</span>
+          <span class="menu-popover-user-meta">FastAPI • Bancada STI</span>
+        </div>
+        <button id="menu-logout-btn" class="menu-logout-btn" type="button" title="Encerrar sessão">🚪 Sair</button>
+      `;
+    }
+    menuPopoverUser.querySelector("#menu-logout-btn")?.addEventListener("click", performLogout);
+  }
+
   const renderBtn = (item) => `
-    <button class="menu-item ${item.slug === currentSlug ? "active" : ""}" data-slug="${escapeHtml(item.slug)}" type="button">
-      <span>${escapeHtml(item.label)}</span>
-    </button>
+    <div class="menu-item-row">
+      <button class="menu-item ${item.slug === currentSlug ? "active" : ""}" data-slug="${escapeHtml(item.slug)}" type="button">
+        <span>${escapeHtml(item.label)}</span>
+      </button>
+      <a class="menu-item-ext" href="/?tab=${encodeURIComponent(item.slug)}" target="_blank" rel="noopener noreferrer" title="Abrir ${escapeHtml(item.label)} em nova aba" aria-label="Abrir ${escapeHtml(item.label)} em nova aba">↗</a>
+    </div>
   `;
   menuPopoverItems.innerHTML = MENU_ITEMS.map(renderBtn).join("");
   menuPopoverFooter.innerHTML = FOOTER_ITEMS.map(renderBtn).join("");
@@ -187,6 +244,9 @@ function renderMenuPopover() {
       navigate(btn.dataset.slug);
     });
   });
+  menuPopover.querySelectorAll("a.menu-item-ext").forEach((link) => {
+    link.addEventListener("click", () => closeMenuPopover());
+  });
 }
 
 async function refreshHealth() {
@@ -196,6 +256,13 @@ async function refreshHealth() {
 }
 
 async function navigate(slug) {
+  if (slug === "visao_geral") {
+    slug = "configuracoes";
+    const u = new URL(window.location.href);
+    u.searchParams.set("tab", "configuracoes");
+    u.searchParams.set("subtab", "pwa");
+    window.history.replaceState({}, "", u);
+  }
   currentSlug = TITLE_BY_SLUG[slug] ? slug : "chamados";
   pageTitle.textContent = TITLE_BY_SLUG[currentSlug];
   renderMenuPopover();
@@ -214,6 +281,7 @@ async function navigate(slug) {
   const ctx = {
     openModal,
     closeModal,
+    navigate,
     sidebar: sidebarComponent,
     setSidebarHtml,
     onSyncComplete: refreshHealth,
@@ -241,18 +309,26 @@ async function navigate(slug) {
     await renderImpressoras(viewContainer, ctx);
   } else if (currentSlug === "active-directory") {
     await renderActiveDirectory(viewContainer, ctx);
-  } else if (["redistribuicao", "garantia", "notificacoes"].includes(currentSlug)) {
-    await renderOperacoes(viewContainer, ctx);
+  } else if (currentSlug === "redistribuicao") {
+    await renderDoacoes(viewContainer, ctx);
+  } else if (currentSlug === "garantia") {
+    await renderGarantia(viewContainer, ctx);
+  } else if (currentSlug === "notificacoes") {
+    await renderNotificacoes(viewContainer, ctx);
   } else if (currentSlug === "portarias") {
     await renderPortarias(viewContainer, ctx);
   } else if (currentSlug === "mapa") {
     await renderMapas(viewContainer, ctx);
-  } else if (["fiscalizacao", "scripts-automacao", "configuracoes"].includes(currentSlug)) {
-    await renderModulosExtra(viewContainer, ctx);
+  } else if (currentSlug === "fiscalizacao") {
+    await renderFiscalizacao(viewContainer, ctx);
+  } else if (currentSlug === "scripts-automacao") {
+    await renderScriptsAutomacao(viewContainer, ctx);
+  } else if (currentSlug === "configuracoes") {
+    await renderConfiguracoes(viewContainer, ctx);
   } else if (currentSlug === "senhas") {
     await renderCofre(viewContainer, ctx);
   } else {
-    await renderVisaoGeral(viewContainer, ctx);
+    await renderChamados(viewContainer, ctx);
   }
 }
 
@@ -312,9 +388,11 @@ function bindEvents() {
         return;
       }
       offlineMode = false;
+      currentUser = data.user || { username, display_name: username, role: "" };
       clearApiKey();
       authPassInput.value = "";
       hideAuthGate();
+      renderMenuPopover();
       await refreshHealth();
       await navigate(currentSlug);
     } catch {
@@ -327,8 +405,10 @@ function bindEvents() {
 
   authOfflineBtn.addEventListener("click", async () => {
     offlineMode = true;
+    currentUser = null;
     hideAuthGate();
     updateStatusPill(false);
+    renderMenuPopover();
     await navigate(currentSlug);
   });
 
@@ -348,7 +428,12 @@ async function hasActiveSession() {
   if (getApiKey()) return true;
   try {
     const resp = await fetch("/api/auth/me", { credentials: "same-origin", cache: "no-store" });
-    return resp.ok;
+    if (!resp.ok) return false;
+    const data = await resp.json().catch(() => ({}));
+    if (data.user) {
+      currentUser = data.user;
+    }
+    return true;
   } catch {
     return false;
   }

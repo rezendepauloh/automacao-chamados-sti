@@ -138,8 +138,8 @@ code, pre, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, m
   position: absolute;
   right: 0;
   top: calc(100% + 8px);
-  width: min(300px, 88vw);
-  max-height: 80vh;
+  width: min(336px, 90vw);
+  max-height: 82vh;
   overflow-y: auto;
   background: var(--sidebar-bg);
   border: 2px solid #ff4b4b;
@@ -154,17 +154,45 @@ code, pre, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, m
   padding-bottom: 10px; margin-bottom: 8px;
   border-bottom: 1px solid var(--card-border);
 }
+.menu-popover-user {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 8px 10px; margin-bottom: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--card-border);
+  border-radius: 7px;
+}
+.menu-popover-user-info { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.menu-popover-user-name { font-size: 0.82rem; font-weight: 700; color: #f8fafc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.menu-popover-user-meta { font-size: 0.72rem; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.menu-logout-btn {
+  flex-shrink: 0;
+  padding: 5px 10px; font-size: 0.76rem; font-weight: 600;
+  border-radius: 6px; border: 1px solid rgba(255, 82, 82, 0.45);
+  background: rgba(255, 82, 82, 0.12); color: #ff8a8a; cursor: pointer;
+}
+.menu-logout-btn:hover { background: rgba(255, 82, 82, 0.25); color: #fff; }
 .menu-popover-items, .menu-popover-footer { display: flex; flex-direction: column; gap: 4px; }
 .menu-popover-footer { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--card-border); }
+.menu-item-row { display: flex; align-items: stretch; gap: 4px; }
 .menu-item {
-  width: 100%; border: 1px solid var(--card-border);
+  flex: 1; min-width: 0; border: 1px solid var(--card-border);
   background: var(--card-bg); color: var(--text-secondary);
   padding: 8px 10px; border-radius: 7px;
-  text-align: left; font-size: 0.85rem; cursor: pointer;
+  text-align: left; font-size: 0.84rem; cursor: pointer;
   display: flex; align-items: center; justify-content: space-between;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+.menu-item > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .menu-item:hover { background: var(--card-bg-hover); border-color: var(--card-border-hover); color: #fff; }
 .menu-item.active { background: var(--primary-color); border-color: var(--primary-color); color: #fff; font-weight: 600; }
+.menu-item-ext {
+  flex-shrink: 0; width: 32px;
+  border: 1px solid var(--card-border); background: var(--card-bg);
+  color: var(--text-muted); border-radius: 7px;
+  display: inline-flex; align-items: center; justify-content: center;
+  text-decoration: none; font-size: 0.86rem; font-weight: 700;
+}
+.menu-item-ext:hover { background: var(--card-bg-hover); border-color: var(--card-border-hover); color: #fff; }
 
 .status-pill {
   display: inline-flex; align-items: center; gap: 7px;
@@ -229,6 +257,23 @@ table.data-table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
 .data-table th, .data-table td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--card-border); }
 .data-table th { color: var(--text-muted); font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.04em; }
 .data-table tbody tr:hover { background: rgba(255,255,255,0.025); }
+.data-table th.th-sortable {
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+.data-table th.th-sortable:hover { color: #fff; background: rgba(255,255,255,0.05); }
+.data-table th.th-sortable.sorted { color: #ff6b6b; }
+.data-table th .th-sort-ind {
+  display: inline-block;
+  margin-left: 5px;
+  font-size: 0.68rem;
+  opacity: 0.45;
+  vertical-align: middle;
+}
+.data-table th.th-sortable.sorted .th-sort-ind,
+.data-table th.th-sortable:hover .th-sort-ind { opacity: 1; }
 
 /* Reusable Modal (espelha stDialog com borda #ff4b4b) */
 .modal-backdrop {

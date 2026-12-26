@@ -10,7 +10,7 @@ import os
 from pathlib import Path
 from typing import List, Optional
 
-from fastapi import APIRouter, FastAPI, Query, Request
+from fastapi import APIRouter, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.openapi.utils import get_openapi
@@ -363,12 +363,78 @@ def _build_infra_router() -> APIRouter:
         )
 
     @router.get("/ad")
-    async def ad_cache_endpoint(limit: int = Query(default=2000, ge=1, le=10000)):
+    async def ad_cache_endpoint(limit: int = Query(default=20000, ge=1, le=50000)):
         return service.query_ad_cache(limit=limit)
+
+    @router.get("/ad/meta")
+    async def ad_meta_endpoint():
+        from src.database.ad_db import get_ad_sync_meta
+        meta = get_ad_sync_meta() or {}
+        return {"meta": meta}
+
+    @router.get("/ad/group-members")
+    async def ad_group_members_endpoint(dn: str = Query(..., min_length=1)):
+        from src.database.ad_db import get_group_members
+        rows = get_group_members(dn.strip()) or []
+        return {"count": len(rows), "items": rows}
+
+    @router.post("/ad/test")
+    async def ad_test_connection_endpoint():
+        from src.services.ad_ldap_service import test_ad_connection
+        try:
+            res = test_ad_connection()
+            if isinstance(res, dict):
+                ok = bool(res.get("success"))
+                if ok:
+                    msg = f"Conexão OK ({res.get('server_host')}:{res.get('server_port')}) — latência {res.get('latency_seconds')}s"
+                else:
+                    msg = str(res.get("error") or "Falha ao conectar ao LDAP.")
+                return {**res, "success": ok, "message": msg}
+            ok, msg = res
+            return {"success": bool(ok), "message": str(msg)}
+        except Exception as exc:
+            return JSONResponse({"success": False, "detail": str(exc)}, status_code=500)
+
+    @router.get("/ad/sync/stream")
+    async def ad_sync_stream():
+        return _sse_script_stream("src/syncs/sync_ad_catalog.py", "Iniciando sincronização do Active Directory (LDAPv3)...")
 
     @router.get("/impressoras")
     async def impressoras_list_endpoint(search: Optional[str] = None):
         return service.query_impressoras(search=search)
+
+    @router.get("/impressoras/sync/stream")
+    async def impressoras_sync_stream():
+        return _sse_script_stream("src/scrapers/papercut_scraper.py", "Iniciando sincronização do PaperCut (impressoras)...")
+
+    @router.post("/impressoras/ping")
+    async def impressoras_ping_endpoint(request: Request):
+        import platform
+        import re
+        import subprocess
+        import sys
+
+        body = await request.json()
+        raw_host = str(body.get("host") or "").replace("https://", "").replace("http://", "").strip().split("/")[0]
+        if not raw_host or not re.match(r"^[a-zA-Z0-9][a-zA-Z0-9.\-_]{0,252}$", raw_host):
+            return JSONResponse({"detail": "Host inválido ou potencialmente inseguro."}, status_code=400)
+
+        param = "-n" if platform.system().lower() == "windows" else "-c"
+        timeout_param = ["-w", "1000"] if platform.system().lower() == "windows" else ["-W", "1"]
+        cmd = ["ping", param, "4"] + timeout_param + [raw_host]
+        try:
+            kw = {"stderr": subprocess.STDOUT, "universal_newlines": True, "timeout": 8}
+            if sys.platform == "win32":
+                kw["creationflags"] = subprocess.CREATE_NO_WINDOW
+            output = subprocess.check_output(cmd, **kw)
+            online = ("0% loss" in output or "0% de perda" in output or "bytes=" in output.lower())
+            return {"host": raw_host, "online": bool(online), "output": output}
+        except subprocess.CalledProcessError as exc:
+            return {"host": raw_host, "online": False, "output": exc.output or "Host inalcançável (Timeout/sem resposta)."}
+        except FileNotFoundError:
+            return JSONResponse({"detail": "Comando 'ping' não está disponível neste contêiner."}, status_code=501)
+        except Exception as exc:
+            return {"host": raw_host, "online": False, "output": f"Erro ao executar ping: {exc}"}
 
     @router.get("/ramais")
     async def ramais_list_endpoint(search: Optional[str] = None, limit: int = Query(default=2000, ge=1, le=10000)):
@@ -552,8 +618,59 @@ def _build_infra_router() -> APIRouter:
         )
 
     @router.get("/sccm")
-    async def sccm_list_endpoint(search: Optional[str] = None, limit: int = Query(default=200, ge=1, le=10000)):
+    async def sccm_list_endpoint(search: Optional[str] = None, limit: int = Query(default=5000, ge=1, le=20000)):
         return service.query_sccm_devices(search=search, limit=limit)
+
+    @router.get("/sccm/full")
+    async def sccm_full_endpoint():
+        import pandas as pd
+        from src.database.sccm_db import (
+            get_sccm_collections_df,
+            get_sccm_devices_df,
+            get_sccm_users_df,
+            normalize_hardware_model,
+        )
+
+        def _df_rows(df, normalize_model: bool = False):
+            if df is None or df.empty:
+                return []
+            out = []
+            for _, row in df.iterrows():
+                clean = {}
+                for c in df.columns:
+                    v = row[c]
+                    if v is None or (isinstance(v, float) and pd.isna(v)):
+                        clean[c] = ""
+                    else:
+                        s = str(v).strip()
+                        clean[c] = "" if s.lower() in ("nan", "none", "null", "nat", "<na>") else s
+                if normalize_model and clean.get("model"):
+                    clean["model_normalized"] = normalize_hardware_model(clean["model"])
+                out.append(clean)
+            return out
+
+        devices = _df_rows(get_sccm_devices_df(), normalize_model=True)
+        users = _df_rows(get_sccm_users_df())
+        col_dev = _df_rows(get_sccm_collections_df("Dispositivos"))
+        col_usr = _df_rows(get_sccm_collections_df("Usuários"))
+        return {
+            "devices": devices,
+            "users": users,
+            "collections_devices": col_dev,
+            "collections_users": col_usr,
+            "counts": {
+                "devices": len(devices),
+                "users": len(users),
+                "collections_devices": len(col_dev),
+                "collections_users": len(col_usr),
+            },
+        }
+
+    @router.post("/sccm/import")
+    async def sccm_import_endpoint():
+        from src.services.sccm_service import import_sccm_inventory_json
+        res = import_sccm_inventory_json()
+        return {"success": bool(res.get("devices") or res.get("collections") or res.get("users")), **res}
 
     @router.get("/plantoes")
     async def plantoes_list_endpoint(limit: int = Query(default=2000, ge=1, le=5000)):
@@ -761,17 +878,724 @@ def _build_infra_router() -> APIRouter:
     async def faqs_list_endpoint(search: Optional[str] = None, limit: int = Query(default=200, ge=1, le=1000)):
         return service.query_faqs(search=search, limit=limit)
 
+    @router.get("/faqs/full")
+    async def faqs_full_endpoint():
+        from src.services.faq_service import load_faqs_full_payload
+
+        return load_faqs_full_payload()
+
+    @router.get("/faqs/media/video")
+    async def faqs_media_video_endpoint(path: str = Query(..., min_length=1, max_length=500)):
+        from fastapi.responses import FileResponse
+        from src.config import VIDEO_FAQ_DIR
+        from src.services.faq_service import resolve_safe_media_path
+
+        target = resolve_safe_media_path(VIDEO_FAQ_DIR, path)
+        if not target:
+            raise HTTPException(status_code=404, detail="Vídeo não encontrado.")
+        mime_map = {
+            ".mp4": "video/mp4",
+            ".webm": "video/webm",
+            ".mov": "video/mp4",
+            ".mkv": "video/mp4",
+            ".avi": "video/x-msvideo",
+            ".wmv": "video/x-ms-wmv",
+        }
+        return FileResponse(target, media_type=mime_map.get(target.suffix.lower(), "video/mp4"))
+
+    @router.get("/faqs/media/image")
+    async def faqs_media_image_endpoint(path: str = Query(..., min_length=1, max_length=500)):
+        from fastapi.responses import FileResponse
+        from src.config import IMAGE_FAQ_DIR
+        from src.services.faq_service import resolve_safe_media_path
+
+        target = resolve_safe_media_path(IMAGE_FAQ_DIR, path)
+        if not target:
+            raise HTTPException(status_code=404, detail="Imagem não encontrada.")
+        return FileResponse(target)
+
+    @router.post("/faqs/media/video/upload")
+    async def faqs_media_video_upload_endpoint(request: Request):
+        from pathlib import Path
+        from src.config import VIDEO_FAQ_DIR
+        from src.services.faq_service import VIDEO_EXTS, sanitize_subfolder_name
+
+        form = await request.form()
+        categoria = sanitize_subfolder_name(str(form.get("categoria") or "Geral"))
+        upload = form.get("file")
+        if not upload or not hasattr(upload, "filename") or not upload.filename:
+            raise HTTPException(status_code=400, detail="Selecione um arquivo de vídeo.")
+        safe_name = Path(upload.filename).name
+        if Path(safe_name).suffix.lower() not in VIDEO_EXTS:
+            raise HTTPException(status_code=400, detail="Extensão de vídeo não suportada.")
+        dest_dir = VIDEO_FAQ_DIR / categoria
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        dest_file = dest_dir / safe_name
+        content = await upload.read()
+        if not content:
+            raise HTTPException(status_code=400, detail="Arquivo vazio.")
+        dest_file.write_bytes(content)
+        return {"ok": True, "filename": safe_name, "categoria": categoria, "size": len(content)}
+
+    @router.post("/faqs/media/image/upload")
+    async def faqs_media_image_upload_endpoint(request: Request):
+        from pathlib import Path
+        from src.config import IMAGE_FAQ_DIR
+        from src.services.faq_service import IMAGE_EXTS, sanitize_subfolder_name
+
+        form = await request.form()
+        categoria = sanitize_subfolder_name(str(form.get("categoria") or "Geral"))
+        files = form.getlist("files") or ([form.get("file")] if form.get("file") else [])
+        saved = []
+        dest_dir = IMAGE_FAQ_DIR / categoria
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        for upload in files:
+            if not upload or not hasattr(upload, "filename") or not upload.filename:
+                continue
+            safe_name = Path(upload.filename).name
+            if Path(safe_name).suffix.lower() not in IMAGE_EXTS:
+                continue
+            data = await upload.read()
+            if not data:
+                continue
+            (dest_dir / safe_name).write_bytes(data)
+            saved.append(safe_name)
+        if not saved:
+            raise HTTPException(status_code=400, detail="Nenhuma imagem válida enviada.")
+        return {"ok": True, "saved": saved, "count": len(saved), "categoria": categoria}
+
+    @router.post("/faqs/{faq_id}/export/html")
+    async def faqs_export_html_endpoint(faq_id: int):
+        from fastapi.responses import Response
+        from src.services.faq_service import export_faq_to_standalone_html, load_faq_raw_by_id
+
+        item = load_faq_raw_by_id(faq_id)
+        if not item:
+            raise HTTPException(status_code=404, detail="FAQ não encontrado.")
+        fname, html_doc = export_faq_to_standalone_html(item)
+        return Response(
+            content=html_doc.encode("utf-8"),
+            media_type="text/html; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+        )
+
+    @router.post("/faqs/{faq_id}/fetch-media")
+    async def faqs_fetch_media_endpoint(faq_id: int):
+        from src.services.faq_service import (
+            download_faq_media_from_sharepoint,
+            load_faq_raw_by_id,
+            parse_sharepoint_html_clean,
+        )
+        from src.services.faq_markdown import is_html_faq_content
+
+        item = load_faq_raw_by_id(faq_id)
+        if not item:
+            raise HTTPException(status_code=404, detail="FAQ não encontrado.")
+        res = download_faq_media_from_sharepoint(item)
+        raw = str(item.get("conteudo") or "")
+        is_html = is_html_faq_content(raw)
+        updated_content = parse_sharepoint_html_clean(raw, faq_slug=item.get("titulo", "Geral")) if is_html else raw
+        return {**res, "conteudo": updated_content}
+
+    @router.get("/faqs/config")
+    async def faqs_config_get_endpoint():
+        from src.services.faq_service import (
+            _markdown_source_label,
+            get_faq_settings,
+            resolve_markdown_faq_source,
+        )
+
+        cfg = get_faq_settings()
+        kind, md_dir, md_setting = resolve_markdown_faq_source()
+        return {
+            **cfg,
+            "markdown_source_kind": kind,
+            "markdown_source_label": _markdown_source_label(kind, md_dir, md_setting),
+        }
+
+    @router.put("/faqs/config")
+    async def faqs_config_put_endpoint(request: Request):
+        from src.services.faq_service import (
+            _markdown_source_label,
+            resolve_markdown_faq_source,
+            save_faq_settings,
+        )
+
+        body = await request.json()
+        cfg = save_faq_settings(
+            markdown_faq_path=body.get("markdown_faq_path"),
+            video_faq_url=body.get("video_faq_url"),
+            image_faq_url=body.get("image_faq_url"),
+        )
+        kind, md_dir, md_setting = resolve_markdown_faq_source()
+        return {
+            **cfg,
+            "markdown_source_kind": kind,
+            "markdown_source_label": _markdown_source_label(kind, md_dir, md_setting),
+        }
+
+    @router.post("/faqs/media/markdown/upload")
+    async def faqs_media_markdown_upload_endpoint(request: Request):
+        from pathlib import Path
+        from src.config import MARKDOWN_FAQ_DIR
+        from src.services.faq_service import MARKDOWN_EXTS, sanitize_subfolder_name
+
+        form = await request.form()
+        categoria = sanitize_subfolder_name(str(form.get("categoria") or "Geral"))
+        files = form.getlist("files") or ([form.get("file")] if form.get("file") else [])
+        saved = []
+        dest_dir = MARKDOWN_FAQ_DIR / categoria
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        for upload in files:
+            if not upload or not hasattr(upload, "filename") or not upload.filename:
+                continue
+            safe_name = Path(upload.filename).name
+            if Path(safe_name).suffix.lower() not in MARKDOWN_EXTS:
+                continue
+            data = await upload.read()
+            if not data:
+                continue
+            (dest_dir / safe_name).write_bytes(data)
+            saved.append(safe_name)
+        if not saved:
+            raise HTTPException(status_code=400, detail="Nenhum arquivo .md válido enviado.")
+        return {"ok": True, "saved": saved, "count": len(saved), "categoria": categoria}
+
+    @router.get("/faqs/sync/stream")
+    async def faqs_sync_stream_endpoint():
+        return _sse_script_stream(
+            "src/syncs/sync_sharepoint_catalog.py",
+            "Iniciando sincronização do catálogo do SharePoint (FAQs, Vídeos e Imagens)...",
+        )
+
+    @router.get("/scripts/info")
+    async def scripts_info_endpoint():
+        proto_dir = _PROJECT_ROOT / "src" / "protocol_handler"
+        ps_dir = _PROJECT_ROOT / "src" / "scripts_powershell"
+        scripts_map = {
+            "analisador": ps_dir / "analisador" / "Analisador.ps1",
+            "manutencao": ps_dir / "manutencao" / "Manutencao.ps1",
+            "perfis": ps_dir / "perfis" / "RemoverUsuarios.ps1",
+            "remover_ad_sccm": ps_dir / "remover_ad_sccm" / "remover_computador_ad_sccm.ps1",
+        }
+        return {
+            "installers": {
+                "cmd": (proto_dir / "instalar_disparador_windows.cmd").is_file(),
+                "reg": (proto_dir / "instalar_protocolo_bancada.reg").is_file(),
+                "ps1": (proto_dir / "bancada-launcher.ps1").is_file(),
+            },
+            "scripts": {
+                k: {"exists": p.is_file(), "size": p.stat().st_size if p.is_file() else 0}
+                for k, p in scripts_map.items()
+            },
+            "has_ad_admin_env": bool(os.getenv("AD_ADMIN_USER", "").strip()),
+        }
+
+    @router.get("/scripts/installer/{kind}")
+    async def scripts_installer_download_endpoint(kind: str):
+        from fastapi.responses import FileResponse
+
+        proto_dir = _PROJECT_ROOT / "src" / "protocol_handler"
+        allowed = {
+            "cmd": ("instalar_disparador_windows.cmd", "application/octet-stream"),
+            "reg": ("instalar_protocolo_bancada.reg", "text/plain; charset=utf-8"),
+            "ps1": ("bancada-launcher.ps1", "text/plain; charset=utf-8"),
+        }
+        if kind not in allowed:
+            raise HTTPException(status_code=404, detail="Instalador não encontrado.")
+        fname, media_type = allowed[kind]
+        target = proto_dir / fname
+        if not target.is_file():
+            raise HTTPException(status_code=404, detail=f"Arquivo {fname} ausente no servidor.")
+        return FileResponse(target, media_type=media_type, filename=fname)
+
+    @router.post("/scripts/dispatch")
+    async def scripts_dispatch_endpoint(request: Request):
+        import re
+        from urllib.parse import urlencode
+
+        body = await request.json()
+        tool = str(body.get("tool") or "").strip().lower()
+        host = str(body.get("host") or "").strip()
+        allowed_tools = {"analisador", "manutencao", "perfis", "remover_ad_sccm"}
+        if tool not in allowed_tools:
+            raise HTTPException(status_code=400, detail=f"Ferramenta inválida: {tool}")
+        if not host or not re.match(r"^[a-zA-Z0-9][a-zA-Z0-9.\-_]{0,252}$", host):
+            raise HTTPException(status_code=400, detail="Hostname ou IP inválido.")
+
+        ps_engine = str(body.get("ps_engine") or "auto").strip().lower()
+        if ps_engine not in {"auto", "pwsh", "powershell"}:
+            ps_engine = "auto"
+
+        params = {"tool": tool, "host": host, "ps_engine": ps_engine}
+        if tool == "analisador":
+            try:
+                timeout_sec = max(10, min(300, int(body.get("timeout", 30))))
+            except (TypeError, ValueError):
+                timeout_sec = 30
+            params["timeout"] = str(timeout_sec)
+            params["skip_major"] = "true" if body.get("skip_major") else "false"
+        elif tool == "manutencao":
+            if body.get("clean_win_old"):
+                params["clean_win_old"] = "true"
+            if body.get("clean_do"):
+                params["clean_do"] = "true"
+            if body.get("clean_dumps"):
+                params["clean_dumps"] = "true"
+            if body.get("verbose"):
+                params["verbose"] = "true"
+        elif tool == "perfis":
+            raw_users = str(body.get("users") or "").replace("\n", ",").replace(";", ",")
+            users_list = [u.strip() for u in raw_users.split(",") if u.strip()]
+            if not users_list:
+                raise HTTPException(status_code=400, detail="Informe ao menos um login de usuário.")
+            for u in users_list:
+                if not re.match(r"^[a-zA-Z0-9._\-\\]{1,64}$", u):
+                    raise HTTPException(status_code=400, detail=f"Login inválido: {u}")
+            params["users"] = ",".join(users_list)
+        elif tool == "remover_ad_sccm":
+            params["force"] = "true" if body.get("force") else "false"
+            ad_user = os.getenv("AD_ADMIN_USER", "").strip()
+            if ad_user:
+                params["ad_user"] = ad_user
+
+        bancada_url = f"bancada://run?{urlencode(params)}"
+        return {"ok": True, "tool": tool, "host": host, "params": params, "bancada_url": bancada_url}
+
+    @router.get("/config/settings")
+    async def config_settings_get_endpoint():
+        from src.services.config_service import get_settings_safe
+
+        return get_settings_safe()
+
+    @router.put("/config/settings")
+    async def config_settings_put_endpoint(request: Request):
+        from src.services.config_service import save_settings_batch
+
+        body = await request.json()
+        values = body.get("settings") if isinstance(body.get("settings"), dict) else body
+        return save_settings_batch(values)
+
+    @router.post("/config/reimport-env")
+    async def config_reimport_env_endpoint():
+        from src.services.config_service import reimport_from_env
+
+        return reimport_from_env()
+
+    @router.get("/config/ia/tune/stream")
+    async def config_ia_tune_stream_endpoint():
+        return _sse_script_stream(
+            "src/tag_classifier.py",
+            "Iniciando recalibração GridSearchCV (tag_classifier.py)...",
+        )
+
+    @router.get("/config/whatsapp")
+    async def config_whatsapp_get_endpoint():
+        from src.services.config_service import get_whatsapp_overview
+
+        return get_whatsapp_overview()
+
+    @router.post("/config/whatsapp/recipients")
+    async def config_whatsapp_add_endpoint(request: Request):
+        from src.services.config_service import add_whatsapp_recipient
+
+        body = await request.json()
+        res = add_whatsapp_recipient(body.get("nome", ""), body.get("telefone", ""))
+        if not res.get("ok"):
+            raise HTTPException(status_code=400, detail=res.get("error", "Dados inválidos."))
+        return res
+
+    @router.patch("/config/whatsapp/recipients/{rec_id}")
+    async def config_whatsapp_toggle_endpoint(rec_id: int, request: Request):
+        from src.services.config_service import update_whatsapp_recipient
+
+        body = await request.json()
+        return update_whatsapp_recipient(rec_id, bool(body.get("ativo", True)))
+
+    @router.delete("/config/whatsapp/recipients/{rec_id}")
+    async def config_whatsapp_delete_endpoint(rec_id: int):
+        from src.services.config_service import delete_whatsapp_recipient
+
+        return delete_whatsapp_recipient(rec_id)
+
+    @router.post("/config/whatsapp/recipients/{rec_id}/test")
+    async def config_whatsapp_test_endpoint(rec_id: int):
+        from src.services.config_service import test_whatsapp_recipient
+
+        return test_whatsapp_recipient(rec_id)
+
+    @router.get("/config/whatsapp/qr")
+    async def config_whatsapp_qr_endpoint():
+        from src.services.evolution_client import get_qr_code
+
+        return get_qr_code()
+
+    @router.post("/config/whatsapp/disconnect")
+    async def config_whatsapp_disconnect_endpoint():
+        from src.services.evolution_client import disconnect_instance
+
+        return {"ok": bool(disconnect_instance())}
+
+    def _sse_script_stream(script_rel: str, start_msg: str):
+        import asyncio
+        import sys
+        from fastapi.responses import StreamingResponse
+
+        async def event_gen():
+            env = dict(os.environ)
+            env["PYTHONUNBUFFERED"] = "1"
+            yield f"data: {start_msg}\n\n"
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    sys.executable,
+                    script_rel,
+                    cwd=str(_PROJECT_ROOT),
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.STDOUT,
+                    env=env,
+                )
+                assert proc.stdout is not None
+                while True:
+                    try:
+                        raw_line = await asyncio.wait_for(proc.stdout.readline(), timeout=10.0)
+                    except asyncio.TimeoutError:
+                        if proc.returncode is not None:
+                            break
+                        yield ": keepalive\n\n"
+                        continue
+                    if not raw_line:
+                        break
+                    line = raw_line.decode("utf-8", errors="replace").rstrip("\r\n")
+                    if line:
+                        yield f"data: {line}\n\n"
+                rc = await proc.wait()
+                yield f"event: done\ndata: {rc}\n\n"
+            except Exception as exc:
+                yield f"data: ERRO ao executar {script_rel}: {exc}\n\n"
+                yield "event: done\ndata: -1\n\n"
+
+        return StreamingResponse(
+            event_gen(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+
     @router.get("/doacoes")
-    async def doacoes_list_endpoint(limit: int = Query(default=500, ge=1, le=5000)):
+    async def doacoes_list_endpoint(limit: int = Query(default=5000, ge=1, le=5000)):
         return service.query_doacoes(limit=limit)
 
+    @router.get("/doacoes/config")
+    async def doacoes_config_get():
+        from src.config import DONATIONS_FILE_PATH, get_spreadsheet_setting
+        url = get_spreadsheet_setting("SHAREPOINT_DONATIONS_URL", "") or ""
+        return {"sharepoint_url": url, "local_path": str(DONATIONS_FILE_PATH)}
+
+    @router.put("/doacoes/config")
+    async def doacoes_config_put(request: Request):
+        from src.database import set_system_setting
+        body = await request.json()
+        url = str(body.get("sharepoint_url") or "").strip()
+        set_system_setting("SHAREPOINT_DONATIONS_URL", url)
+        return {"success": True, "sharepoint_url": url}
+
+    @router.post("/doacoes/upload")
+    async def doacoes_upload_excel(request: Request):
+        import io
+        from src.database.donations_db import sync_donations_from_excel
+        form = await request.form()
+        up_file = form.get("file")
+        if not up_file or not hasattr(up_file, "read"):
+            return JSONResponse({"detail": "Envie um arquivo Excel (.xlsx ou .xls)."}, status_code=400)
+        raw = await up_file.read()
+        if not raw:
+            return JSONResponse({"detail": "Arquivo vazio."}, status_code=400)
+        buf = io.BytesIO(raw)
+        buf.name = getattr(up_file, "filename", "doacoes.xlsx")
+        ok = sync_donations_from_excel(buf)
+        return {"success": bool(ok), "message": "Planilha de doações processada com sucesso." if ok else "Falha ao processar planilha."}
+
+    @router.get("/doacoes/sync/stream")
+    async def doacoes_sync_stream():
+        return _sse_script_stream("src/syncs/sync_donations.py", "Iniciando sincronização de Doações & Redistribuição...")
+
+    @router.post("/doacoes/report")
+    async def doacoes_report_post(request: Request):
+        import pandas as pd
+        from src.services.donations_report import build_entrega_dmp_report_html, build_preparo_report_html
+        body = await request.json()
+        date_str = str(body.get("date") or "").strip()
+        mode = str(body.get("mode") or "preparo").strip()
+        if not date_str:
+            return JSONResponse({"detail": "Informe a data do relatório."}, status_code=400)
+        data = service.query_doacoes(limit=5000)
+        if mode == "entrega_dmp":
+            rows = [r for r in (data.get("entregas_dmp") or []) if str(r.get("data_entrega") or "").startswith(date_str)]
+            if not rows:
+                return JSONResponse({"detail": "Nenhuma entrega encontrada para esta data."}, status_code=404)
+            subject, html_body, has_machines = build_entrega_dmp_report_html(date_str, pd.DataFrame(rows))
+        else:
+            rows = [r for r in (data.get("equipamentos") or []) if str(r.get("data_movimentacao") or "").startswith(date_str)]
+            if not rows:
+                return JSONResponse({"detail": "Nenhum equipamento encontrado para esta data."}, status_code=404)
+            subject, html_body, has_machines = build_preparo_report_html(date_str, pd.DataFrame(rows))
+        return {"subject": subject, "html": html_body, "has_machines": has_machines, "count": len(rows)}
+
+    @router.post("/doacoes/entrega-dmp/check")
+    async def doacoes_entrega_dmp_check(request: Request):
+        from src.components.dmp_patrimonio_report import parse_patrimonios_input, query_dmp_patrimonio_report
+        body = await request.json()
+        raw_text = str(body.get("patrimonios") or "").strip()
+        tokens = parse_patrimonios_input(raw_text)
+        if not tokens:
+            return JSONResponse({"detail": "Informe ao menos um número de patrimônio."}, status_code=400)
+        results = query_dmp_patrimonio_report(tokens)
+        return {"items": results, "count": len(results)}
+
+    @router.post("/doacoes/entrega-dmp", status_code=201)
+    async def doacoes_entrega_dmp_create(request: Request):
+        from src.database import save_entregas_dmp
+        body = await request.json()
+        records = body.get("records") or []
+        if not isinstance(records, list) or not records:
+            return JSONResponse({"detail": "Nenhum registro informado."}, status_code=400)
+        saved = save_entregas_dmp(records)
+        return {"success": saved > 0, "saved": int(saved)}
+
+    @router.patch("/doacoes/entrega-dmp/{record_id}")
+    async def doacoes_entrega_dmp_update(record_id: int, request: Request):
+        from src.database import update_entrega_dmp
+        body = await request.json()
+        ok = update_entrega_dmp(record_id, body or {})
+        return {"success": bool(ok)}
+
+    @router.delete("/doacoes/entrega-dmp/{record_id}")
+    async def doacoes_entrega_dmp_delete(record_id: int):
+        from src.database import delete_entrega_dmp
+        ok = delete_entrega_dmp(record_id)
+        return {"success": bool(ok)}
+
     @router.get("/garantia")
-    async def garantia_list_endpoint(limit: int = Query(default=500, ge=1, le=5000)):
+    async def garantia_list_endpoint(limit: int = Query(default=5000, ge=1, le=5000)):
         return service.query_garantia(limit=limit)
 
+    @router.get("/garantia/config")
+    async def garantia_config_get():
+        from src.config import WARRANTY_FILE_PATH, get_spreadsheet_setting
+        url = get_spreadsheet_setting("SHAREPOINT_WARRANTY_URL", "") or ""
+        return {"sharepoint_url": url, "local_path": str(WARRANTY_FILE_PATH)}
+
+    @router.put("/garantia/config")
+    async def garantia_config_put(request: Request):
+        from src.database import set_system_setting
+        body = await request.json()
+        url = str(body.get("sharepoint_url") or "").strip()
+        set_system_setting("SHAREPOINT_WARRANTY_URL", url)
+        return {"success": True, "sharepoint_url": url}
+
+    @router.post("/garantia/upload")
+    async def garantia_upload_excel(request: Request):
+        import io
+        from src.database.garantia_db import sync_garantia_from_excel
+        form = await request.form()
+        up_file = form.get("file")
+        if not up_file or not hasattr(up_file, "read"):
+            return JSONResponse({"detail": "Envie um arquivo Excel (.xlsx ou .xls)."}, status_code=400)
+        raw = await up_file.read()
+        if not raw:
+            return JSONResponse({"detail": "Arquivo vazio."}, status_code=400)
+        buf = io.BytesIO(raw)
+        buf.name = getattr(up_file, "filename", "garantia.xlsx")
+        ok = sync_garantia_from_excel(buf)
+        return {"success": bool(ok), "message": "Planilha de garantia processada com sucesso." if ok else "Falha ao processar planilha."}
+
+    @router.get("/garantia/sync/stream")
+    async def garantia_sync_stream():
+        return _sse_script_stream("src/syncs/sync_garantia.py", "Iniciando sincronização de Controle de Garantia...")
+
+    @router.get("/fiscalizacao")
+    async def fiscalizacao_data_endpoint():
+        import pandas as pd
+        from src.database import (
+            get_fiscalizacao_contador_df,
+            get_fiscalizacao_indicacoes_df,
+            get_fiscalizacao_publicacoes_df,
+        )
+        from src.services.member_matcher import BANCADA_MEMBROS
+
+        def _df_to_clean_rows(df):
+            if df is None or df.empty:
+                return []
+            df = df.copy()
+            df.columns = [str(c).strip() for c in df.columns]
+            rows = []
+            for _, row in df.iterrows():
+                clean = {}
+                for c in df.columns:
+                    val = row[c]
+                    if val is None or (isinstance(val, float) and pd.isna(val)):
+                        clean[c] = ""
+                    else:
+                        s = str(val).strip()
+                        clean[c] = "" if s.lower() in ("nan", "none", "null", "nat", "<na>") else s
+                rows.append(clean)
+            return rows
+
+        fiscais_foco = [m["nome"] for m in BANCADA_MEMBROS if m.get("nome")]
+        return {
+            "indicacoes": _df_to_clean_rows(get_fiscalizacao_indicacoes_df()),
+            "publicacoes": _df_to_clean_rows(get_fiscalizacao_publicacoes_df()),
+            "contador": _df_to_clean_rows(get_fiscalizacao_contador_df()),
+            "fiscais_foco": fiscais_foco,
+        }
+
+    @router.get("/fiscalizacao/config")
+    async def fiscalizacao_config_get():
+        from src.config import get_spreadsheet_setting
+        url = get_spreadsheet_setting("FISCAL_EXCEL_RELATIVE_PATH", "") or ""
+        return {"sharepoint_url": url}
+
+    @router.put("/fiscalizacao/config")
+    async def fiscalizacao_config_put(request: Request):
+        from src.database import set_system_setting
+        body = await request.json()
+        url = str(body.get("sharepoint_url") or "").strip()
+        set_system_setting("FISCAL_EXCEL_RELATIVE_PATH", url)
+        return {"success": True, "sharepoint_url": url}
+
+    @router.post("/fiscalizacao/upload")
+    async def fiscalizacao_upload_excel(request: Request):
+        import io
+        from src.database.fiscalizacao_db import sync_fiscalizacao_from_excel
+        form = await request.form()
+        up_file = form.get("file")
+        if not up_file or not hasattr(up_file, "read"):
+            return JSONResponse({"detail": "Envie um arquivo Excel (.xlsx ou .xls)."}, status_code=400)
+        raw = await up_file.read()
+        if not raw:
+            return JSONResponse({"detail": "Arquivo vazio."}, status_code=400)
+        buf = io.BytesIO(raw)
+        buf.name = getattr(up_file, "filename", "fiscalizacao.xlsx")
+        ok = sync_fiscalizacao_from_excel(buf)
+        return {"success": bool(ok), "message": "Planilha de fiscalização importada com sucesso." if ok else "Falha ao processar planilha."}
+
+    @router.get("/fiscalizacao/sync/stream")
+    async def fiscalizacao_sync_stream():
+        return _sse_script_stream("src/syncs/sync_fiscalizacao.py", "Iniciando sincronização de Fiscalização de Contratos...")
+
+    @router.get("/fiscalizacao/portaria-consulta")
+    async def fiscalizacao_portaria_consulta(nome: str = Query(..., min_length=1)):
+        import requests as req_lib
+        from src.config import ATOS_NORMAS_API_URL, ATOS_NORMAS_DOWNLOAD_URL
+        from src.services.portarias_service import clean_text_content
+
+        try:
+            resp = req_lib.get(
+                ATOS_NORMAS_API_URL,
+                params={"atotit": nome.strip(), "atotipcod[]": "1", "atocod": ""},
+                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"},
+                timeout=15,
+            )
+            resp.raise_for_status()
+            data = resp.json() or {}
+        except Exception as exc:
+            return JSONResponse({"detail": f"Erro ao consultar API do MPMS: {exc}"}, status_code=502)
+
+        atos = []
+        for ato in (data.get("atos") or []):
+            atocod = ato.get("atocod")
+            anx = ato.get("anxcod") or {}
+            tipo_info = ato.get("atotipcod") or {}
+            subtipo_info = ato.get("atosubtipcod") or {}
+            sit_info = ato.get("sitcod") or {}
+            atos.append({
+                "atocod": atocod,
+                "numero": ato.get("atonum", "N/A"),
+                "data_ato": ato.get("atodta", "N/A"),
+                "data_publicacao": ato.get("atodtapub", "N/A"),
+                "origem": ato.get("atoorigem", "N/A"),
+                "tipo": tipo_info.get("atotipnom", "N/A") if isinstance(tipo_info, dict) else "N/A",
+                "subtipo": subtipo_info.get("atosubtipnom", "N/A") if isinstance(subtipo_info, dict) else "N/A",
+                "setor": f"{sit_info.get('sitnom', '')} — {sit_info.get('sitdes', '')}".strip(" —") if isinstance(sit_info, dict) else "",
+                "descricao": clean_text_content(ato.get("atotit", "")),
+                "pdf_nome": anx.get("anxlin", "") if isinstance(anx, dict) else "",
+                "pdf_url": f"{ATOS_NORMAS_DOWNLOAD_URL}{atocod}" if atocod else "",
+            })
+        return {"total": data.get("total", len(atos)), "atos": atos}
+
     @router.get("/notificacoes")
-    async def notificacoes_list_endpoint(limit: int = Query(default=200, ge=1, le=2000)):
+    async def notificacoes_list_endpoint(limit: int = Query(default=500, ge=1, le=2000)):
         return service.query_notificacoes(limit=limit)
+
+    @router.post("/notificacoes/{notif_id}/read")
+    async def notificacao_mark_read(notif_id: int):
+        from src.database import mark_notification_as_read
+        mark_notification_as_read(notif_id)
+        return {"success": True, "id": notif_id, "lida": 1}
+
+    @router.post("/notificacoes/{notif_id}/unread")
+    async def notificacao_mark_unread(notif_id: int):
+        from src.database import mark_notification_as_unread
+        mark_notification_as_unread(notif_id)
+        return {"success": True, "id": notif_id, "lida": 0}
+
+    @router.post("/notificacoes/mark-all-read")
+    async def notificacoes_mark_all_read():
+        from src.database import mark_all_notifications_as_read
+        mark_all_notifications_as_read()
+        return {"success": True}
+
+    @router.post("/notificacoes/check-alerts")
+    async def notificacoes_check_alerts():
+        from src.syncs.sync_plantoes_alerts import check_and_generate_plantao_alerts
+        from src.syncs.sync_portarias import sync_portarias_and_generate_alerts
+        sync_portarias_and_generate_alerts()
+        check_and_generate_plantao_alerts()
+        return {"success": True, "message": "Alertas de portarias e plantões verificados com sucesso!"}
+
+    @router.post("/notificacoes/{notif_id}/send-whatsapp")
+    async def notificacao_send_whatsapp(notif_id: int):
+        from src.database import get_whatsapp_destinatarios, log_whatsapp_dispatch
+        from src.services.evolution_client import get_connection_status, send_whatsapp_text
+
+        data = service.query_notificacoes(limit=2000)
+        row = next((n for n in (data.get("items") or []) if str(n.get("id")) == str(notif_id)), None)
+        if not row:
+            return JSONResponse({"detail": "Notificação não encontrada."}, status_code=404)
+
+        st_conn = get_connection_status()
+        if not st_conn.get("online") or st_conn.get("state") != "open":
+            return JSONResponse(
+                {"detail": "WhatsApp desconectado! Conecte a sessão em Configurações > WhatsApp."},
+                status_code=503,
+            )
+
+        dests = get_whatsapp_destinatarios(only_active=True)
+        if dests is None or getattr(dests, "empty", True):
+            return JSONResponse({"detail": "Nenhum destinatário ativo configurado."}, status_code=400)
+
+        sent = 0
+        titulo = str(row.get("titulo") or "")
+        mensagem = str(row.get("mensagem") or "")
+        tipo = str(row.get("tipo") or "Notificação")
+        data_ev = str(row.get("data_evento") or "")
+
+        for _, drow in dests.iterrows():
+            dtel = drow["telefone"]
+            p_nome = str(drow["nome"]).split()[0]
+            msg_text = (
+                f"🔔 *Notificação Bancada STI*\n\n"
+                f"Olá, *{p_nome}*!\n\n"
+                f"*{titulo}*\n{mensagem}\n\n"
+                f"_Enviado manualmente pela Central de Notificações._"
+            )
+            s_res = send_whatsapp_text(dtel, msg_text)
+            if s_res.get("success"):
+                log_whatsapp_dispatch(tipo, f"manual_{notif_id}", data_ev, dtel, msg_text, "enviado", str(s_res))
+                sent += 1
+
+        if sent == 0:
+            return JSONResponse({"detail": "Falha ao entregar notificação no WhatsApp."}, status_code=502)
+        return {"success": True, "sent": sent}
 
     @router.get("/senhas")
     async def senhas_metadata_endpoint(search: Optional[str] = None, limit: int = Query(default=200, ge=1, le=1000)):
@@ -785,6 +1609,95 @@ def _build_infra_router() -> APIRouter:
             status_code=status_code,
             headers={"Cache-Control": "no-store, no-cache, must-revalidate", "Pragma": "no-cache"},
         )
+
+    @router.get("/senhas/categories")
+    async def senhas_categories_endpoint():
+        from src.database.senhas_db import CATEGORIAS_PADRAO, get_senhas_stats
+
+        stats = {}
+        try:
+            stats = get_senhas_stats()
+        except Exception:
+            pass
+        return {"categories": list(CATEGORIAS_PADRAO), "stats": stats}
+
+    @router.post("/senhas/unlock")
+    async def senhas_unlock_endpoint(request: Request):
+        from src.services.auth_core import (
+            COOKIE_NAME,
+            check_login_rate_limit,
+            decode_auth_token,
+            record_failed_login,
+            reset_login_attempts,
+        )
+        from src.services.ad_ldap_service import authenticate_user_credentials
+
+        body = await request.json()
+        password = str(body.get("password") or "")
+        token = request.cookies.get(COOKIE_NAME, "")
+        user = decode_auth_token(token) if token else None
+        username = (user.get("username") if user else "") or str(body.get("username") or "").strip()
+        if not username or not password:
+            raise HTTPException(status_code=400, detail="Informe usuário e senha para desbloquear o cofre.")
+
+        allowed, wait_secs = check_login_rate_limit(username)
+        if not allowed:
+            raise HTTPException(status_code=429, detail=f"Muitas tentativas inválidas. Aguarde {wait_secs}s.")
+
+        ok, msg = authenticate_user_credentials(username, password)
+        if not ok:
+            record_failed_login(username)
+            raise HTTPException(status_code=401, detail=msg or "Senha inválida.")
+
+        reset_login_attempts(username)
+        return {"ok": True, "unlock_seconds": 300, "username": username}
+
+    @router.post("/senhas")
+    async def senhas_create_endpoint(request: Request):
+        from src.database.senhas_db import salvar_senha
+
+        body = await request.json()
+        try:
+            new_id = salvar_senha(
+                titulo=str(body.get("titulo") or ""),
+                categoria=str(body.get("categoria") or "Outros"),
+                usuario=str(body.get("usuario") or ""),
+                senha_plana=str(body.get("senha") or ""),
+                url_sistema=str(body.get("url_sistema") or ""),
+                observacoes=str(body.get("observacoes") or ""),
+            )
+            return {"ok": True, "id": new_id}
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
+    @router.patch("/senhas/{item_id}")
+    async def senhas_update_endpoint(item_id: int, request: Request):
+        from src.database.senhas_db import atualizar_senha
+
+        body = await request.json()
+        try:
+            updated = atualizar_senha(
+                senha_id=item_id,
+                titulo=str(body.get("titulo") or ""),
+                categoria=str(body.get("categoria") or "Outros"),
+                usuario=str(body.get("usuario") or ""),
+                senha_plana=str(body.get("senha") or "") or None,
+                url_sistema=str(body.get("url_sistema") or ""),
+                observacoes=str(body.get("observacoes") or ""),
+            )
+            if not updated:
+                raise HTTPException(status_code=404, detail="Credencial não encontrada.")
+            return {"ok": True, "id": item_id}
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
+    @router.delete("/senhas/{item_id}")
+    async def senhas_delete_endpoint(item_id: int):
+        from src.database.senhas_db import excluir_senha
+
+        if not excluir_senha(item_id):
+            raise HTTPException(status_code=404, detail="Credencial não encontrada.")
+        return {"ok": True, "id": item_id}
 
     @router.get("/portarias")
     async def portarias_list_endpoint(refresh: bool = False):

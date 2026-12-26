@@ -45,6 +45,10 @@ LIBS: list[tuple[str, str]] = [
         "leaflet/leaflet.js",
         "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js",
     ),
+    (
+        "gojs/go.js",
+        "https://cdn.jsdelivr.net/npm/gojs@2.3.17/release/go.js",
+    ),
 ]
 
 

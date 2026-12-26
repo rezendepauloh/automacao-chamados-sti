@@ -731,7 +731,26 @@ def export_markdown_to_standalone_html(
                 fallback_lines.append(f"<p>{html.escape(ln)}</p>")
         body_html = "\n".join(fallback_lines)
 
-    # 3. Envolve blocos <pre><code>...</code></pre> com card e botão Copiar
+    return wrap_html_in_ambienteshub_shell(body_html, title=title, category=category)
+
+
+def wrap_html_in_ambienteshub_shell(
+    body_html: str,
+    title: str,
+    category: str = "Geral",
+) -> str:
+    """
+    Envolve qualquer HTML de FAQ no layout oficial autocontido (offline) estilo AmbientesHub:
+    - Topbar fixa com botão `☰ Índice`, título e botão `↑ Topo`;
+    - Drawer lateral com Índice automático (`h1`, `h2`, `h3`) e ScrollSpy;
+    - Lightbox ao clicar em imagens `figure.img-card img`;
+    - Blocos de código com botão `📋 Copiar` e tabelas responsivas.
+    """
+    safe_title = html.escape(title or "Tutorial")
+    safe_cat = html.escape(category or "Geral")
+    safe_date = datetime.now().strftime("%d/%m/%Y %H:%M")
+
+    # 1. Envolve blocos <pre><code>...</code></pre> com card e botão Copiar
     def _wrap_code_block(m: re.Match) -> str:
         lang = (m.group(1) or "TEXTO").upper()
         code_inner = m.group(2)
@@ -745,14 +764,14 @@ def export_markdown_to_standalone_html(
     body_html = re.sub(
         r'<pre><code(?:\s+class="language-([^"]+)")?>(.*?)</code></pre>',
         _wrap_code_block,
-        body_html,
+        body_html or "",
         flags=re.DOTALL,
     )
 
-    # 4. Envolve tabelas em .table-wrap para scroll horizontal responsivo
+    # 2. Envolve tabelas em .table-wrap para scroll horizontal responsivo
     body_html = re.sub(r"(<table\b.*?</table>)", r'<div class="table-wrap">\1</div>', body_html, flags=re.DOTALL)
 
-    # 5. Injeta IDs em h1/h2/h3 e constrói o Índice (TOC)
+    # 3. Injeta IDs em h1/h2/h3 e constrói o Índice (TOC)
     toc_entries: List[str] = []
     used_ids: Dict[str, int] = {}
 
@@ -765,7 +784,7 @@ def export_markdown_to_standalone_html(
             toc_entries.append(f'<a class="toc-item toc-l{level}" href="#{hid}">{plain_label}</a>')
         return f'<h{level} id="{hid}">{inner}</h{level}>'
 
-    body_html = re.sub(r"<h([1-3])>(.*?)</h\1>", _index_heading, body_html, flags=re.DOTALL)
+    body_html = re.sub(r"<h([1-3])(?:\s+[^>]*)?>(.*?)</h\1>", _index_heading, body_html, flags=re.DOTALL)
     toc_html = "\n".join(toc_entries) if toc_entries else '<div class="toc-empty">Sem seções numeradas</div>'
 
     return f"""<!DOCTYPE html>

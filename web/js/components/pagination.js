@@ -122,12 +122,147 @@ export function renderPagination(
   }
 }
 
+const NON_SORTABLE_LABEL_RE = /^(a[çc][ãa]o|a[çc][õo]es|actions?|abrir|ver|detalhes?|editar|excluir)$/i;
+
+function isEmptySortVal(v) {
+  if (v === null || v === undefined) return true;
+  const s = String(v).trim();
+  return s === "" || s === "—" || s === "-" || s.toLowerCase() === "n/a";
+}
+
+function parseSortableDate(s) {
+  // BR: DD/MM/YYYY [HH:MM[:SS]]
+  let m = s.match(/^(\d{2})\/(\d{2})\/(\d{4})(?:[,\s]+(\d{2}):(\d{2})(?::(\d{2}))?)?$/);
+  if (m) {
+    return Date.UTC(Number(m[3]), Number(m[2]) - 1, Number(m[1]), Number(m[4] || 0), Number(m[5] || 0), Number(m[6] || 0));
+  }
+  // ISO: YYYY-MM-DD[T ]HH:MM[:SS]
+  m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T\s]+(\d{2}):(\d{2})(?::(\d{2}))?)?/);
+  if (m) {
+    return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4] || 0), Number(m[5] || 0), Number(m[6] || 0));
+  }
+  return null;
+}
+
+function parseSortableNumber(s) {
+  const cleaned = s.replace(/\s+/g, "").replace(/%$/, "");
+  if (/^-?\d+(?:[.,]\d+)?$/.test(cleaned)) {
+    const n = Number(cleaned.replace(",", "."));
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+}
+
+function compareCellValues(a, b, dir = 1) {
+  const emptyA = isEmptySortVal(a);
+  const emptyB = isEmptySortVal(b);
+  if (emptyA && emptyB) return 0;
+  if (emptyA) return 1; // vazios sempre por último
+  if (emptyB) return -1;
+
+  if (typeof a === "number" && typeof b === "number") {
+    return (a - b) * dir;
+  }
+
+  const sa = String(a).trim();
+  const sb = String(b).trim();
+
+  const da = parseSortableDate(sa);
+  const db = parseSortableDate(sb);
+  if (da !== null && db !== null) {
+    return (da - db) * dir;
+  }
+
+  const na = parseSortableNumber(sa);
+  const nb = parseSortableNumber(sb);
+  if (na !== null && nb !== null) {
+    return (na - nb) * dir;
+  }
+
+  return sa.localeCompare(sb, "pt-BR", { numeric: true, sensitivity: "base" }) * dir;
+}
+
+function stripHtmlText(htmlStr) {
+  return String(htmlStr || "")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function isColumnSortable(col) {
+  if (!col) return false;
+  if (col.sortable === false) return false;
+  if (col.sortable === true) return true;
+  const label = String(col.label || "").trim();
+  if (!label || NON_SORTABLE_LABEL_RE.test(label)) return false;
+  return true;
+}
+
 /**
- * Monta uma tabela completa com paginação no rodapé dentro de `targetEl`.
+ * Habilita ordenação ASC/DESC clicando no `<th>` em tabelas HTML simples (não paginadas).
+ * @param {HTMLTableElement|null} tableEl
+ * @param {{ skipIndices?: number[] }} [opts]
+ */
+export function enableTableSort(tableEl, { skipIndices = [] } = {}) {
+  if (!tableEl || tableEl.dataset.sortBound === "true") return;
+  const thead = tableEl.querySelector("thead");
+  const tbody = tableEl.querySelector("tbody");
+  if (!thead || !tbody) return;
+  const ths = Array.from(thead.querySelectorAll("th"));
+  if (!ths.length) return;
+
+  const skipSet = new Set(skipIndices);
+  tableEl.dataset.sortBound = "true";
+  let sortIdx = -1;
+  let sortDir = 1; // 1 = ASC, -1 = DESC
+
+  function updateIndicators() {
+    ths.forEach((th, idx) => {
+      if (!th.classList.contains("th-sortable")) return;
+      const ind = th.querySelector(".th-sort-ind");
+      const active = idx === sortIdx;
+      th.classList.toggle("sorted", active);
+      th.setAttribute("aria-sort", active ? (sortDir === 1 ? "ascending" : "descending") : "none");
+      if (ind) ind.textContent = active ? (sortDir === 1 ? "▲" : "▼") : "⇅";
+    });
+  }
+
+  ths.forEach((th, idx) => {
+    const label = (th.textContent || "").trim();
+    if (skipSet.has(idx) || !label || NON_SORTABLE_LABEL_RE.test(label)) return;
+    th.classList.add("th-sortable");
+    th.title = "Clique para ordenar (ASC / DESC)";
+    const ind = document.createElement("span");
+    ind.className = "th-sort-ind";
+    ind.textContent = "⇅";
+    th.appendChild(ind);
+
+    th.addEventListener("click", () => {
+      const rows = Array.from(tbody.querySelectorAll("tr"));
+      if (rows.length <= 1 && rows[0]?.querySelector("td[colspan]")) return;
+      if (sortIdx === idx) {
+        sortDir = -sortDir;
+      } else {
+        sortIdx = idx;
+        sortDir = 1;
+      }
+      rows.sort((r1, r2) => {
+        const v1 = r1.children[idx]?.textContent || "";
+        const v2 = r2.children[idx]?.textContent || "";
+        return compareCellValues(v1, v2, sortDir);
+      });
+      rows.forEach((r) => tbody.appendChild(r));
+      updateIndicators();
+    });
+  });
+}
+
+/**
+ * Monta uma tabela completa com ordenação ASC/DESC por coluna e paginação no rodapé dentro de `targetEl`.
  * @param {HTMLElement} targetEl
  * @param {object} opts
  * @param {Array<object>} opts.rows
- * @param {Array<{ key?: string, label: string, render?: (row: object) => string }>} [opts.columns]
+ * @param {Array<{ key?: string, label: string, sortable?: boolean, sortValue?: (row: object) => any, render?: (row: object) => string }>} [opts.columns]
  * @param {string} [opts.emptyMessage="Nenhum registro encontrado."]
  * @param {number} [opts.pageSize=25]
  * @param {number[]} [opts.pageSizes=[25, 50, 100, 200]]
@@ -160,12 +295,24 @@ export function mountPaginatedTable(
 
   let currentPage = 1;
   let currentSize = pageSize;
+  let sortColIdx = -1;
+  let sortDir = 1; // 1 = ASC, -1 = DESC
+  let workingRows = safeRows.slice();
+
+  const headerHtml = cols
+    .map((c, idx) => {
+      if (!isColumnSortable(c)) {
+        return `<th>${escapeHtml(c.label)}</th>`;
+      }
+      return `<th class="th-sortable" data-pt-sort="${idx}" title="Clique para ordenar (ASC / DESC)" aria-sort="none">${escapeHtml(c.label)}<span class="th-sort-ind">⇅</span></th>`;
+    })
+    .join("");
 
   targetEl.innerHTML = `
     <div class="table-wrap">
       <table class="data-table">
         <thead>
-          <tr>${cols.map((c) => `<th>${escapeHtml(c.label)}</th>`).join("")}</tr>
+          <tr>${headerHtml}</tr>
         </thead>
         <tbody data-pt-tbody></tbody>
       </table>
@@ -175,12 +322,53 @@ export function mountPaginatedTable(
 
   const tbody = targetEl.querySelector("[data-pt-tbody]");
   const pgEl = targetEl.querySelector("[data-pt-pagination]");
+  const sortHeaders = targetEl.querySelectorAll("th[data-pt-sort]");
+
+  function extractSortValue(row, col) {
+    if (typeof col.sortValue === "function") return col.sortValue(row);
+    if (col.key !== undefined && col.key !== null && row[col.key] !== undefined) {
+      return row[col.key];
+    }
+    if (typeof col.render === "function") {
+      return stripHtmlText(col.render(row));
+    }
+    return "";
+  }
+
+  function applySort() {
+    if (sortColIdx < 0) {
+      workingRows = safeRows.slice();
+      return;
+    }
+    const col = cols[sortColIdx];
+    const decorated = safeRows.map((row, i) => ({
+      row,
+      i,
+      val: extractSortValue(row, col),
+    }));
+    decorated.sort((a, b) => {
+      const cmp = compareCellValues(a.val, b.val, sortDir);
+      return cmp !== 0 ? cmp : a.i - b.i;
+    });
+    workingRows = decorated.map((d) => d.row);
+  }
+
+  function updateHeaderIndicators() {
+    sortHeaders.forEach((th) => {
+      const idx = Number(th.dataset.ptSort);
+      const active = idx === sortColIdx;
+      th.classList.toggle("sorted", active);
+      th.setAttribute("aria-sort", active ? (sortDir === 1 ? "ascending" : "descending") : "none");
+      const ind = th.querySelector(".th-sort-ind");
+      if (ind) ind.textContent = active ? (sortDir === 1 ? "▲" : "▼") : "⇅";
+    });
+  }
 
   function draw() {
-    const totalPages = Math.max(1, Math.ceil(safeRows.length / currentSize));
+    const totalPages = Math.max(1, Math.ceil(workingRows.length / currentSize));
     if (currentPage > totalPages) currentPage = totalPages;
     const start = (currentPage - 1) * currentSize;
-    const slice = safeRows.slice(start, start + currentSize);
+    const slice = workingRows.slice(start, start + currentSize);
 
     tbody.innerHTML = slice
       .map(
@@ -192,7 +380,7 @@ export function mountPaginatedTable(
       .join("");
 
     renderPagination(pgEl, {
-      totalItems: safeRows.length,
+      totalItems: workingRows.length,
       page: currentPage,
       pageSize: currentSize,
       pageSizes,
@@ -208,6 +396,22 @@ export function mountPaginatedTable(
       },
     });
   }
+
+  sortHeaders.forEach((th) => {
+    th.addEventListener("click", () => {
+      const idx = Number(th.dataset.ptSort);
+      if (sortColIdx === idx) {
+        sortDir = -sortDir;
+      } else {
+        sortColIdx = idx;
+        sortDir = 1;
+      }
+      currentPage = 1;
+      applySort();
+      updateHeaderIndicators();
+      draw();
+    });
+  });
 
   draw();
 }

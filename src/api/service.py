@@ -923,10 +923,14 @@ def _fetch_table_rows(table_name: str, limit: int = 500) -> List[Dict[str, Any]]
         "garantia_chamados",
         "garantia_agendamentos",
         "notificacoes",
+        "ad_cache_users",
+        "ad_cache_computers",
+        "ad_cache_groups",
+        "ad_cache_ous",
     }
     if table_name not in allowed_tables:
         return []
-    safe_limit = max(1, min(int(limit), 5000))
+    safe_limit = max(1, min(int(limit), 50000))
     try:
         with _db_cursor() as (_, cursor):
             cursor.execute(f"SELECT * FROM {table_name} LIMIT ?", (safe_limit,))

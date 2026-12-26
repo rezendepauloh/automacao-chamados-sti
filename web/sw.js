@@ -6,7 +6,7 @@
  * - Suporta limpeza de CACHE_API sob comando de logout via postMessage
  */
 
-const CACHE_STATIC = "bancada-static-v16";
+const CACHE_STATIC = "bancada-static-v35";
 const CACHE_API = "bancada-api-v1";
 
 const APP_SHELL = [
@@ -23,6 +23,7 @@ const APP_SHELL = [
   "/js/components/sidebar.js",
   "/js/components/kpi-cards.js",
   "/js/components/calendar.js",
+  "/js/components/gojs-diagrams.js",
   "/js/components/pagination.js",
   "/js/components/live-log-accordion.js",
   "/js/views/visao_geral.js",
@@ -36,6 +37,10 @@ const APP_SHELL = [
   "/js/views/calendario_geral.js",
   "/js/views/portarias.js",
   "/js/views/mapas.js",
+  "/js/views/doacoes.js",
+  "/js/views/garantia.js",
+  "/js/views/notificacoes.js",
+  "/js/views/fiscalizacao.js",
   "/js/views/oxe.js",
   "/js/views/sccm.js",
   "/js/views/impressoras.js",
@@ -54,6 +59,7 @@ const VENDOR_ASSETS = [
   "/vendor/dompurify/purify.min.js",
   "/vendor/leaflet/leaflet.css",
   "/vendor/leaflet/leaflet.js",
+  "/vendor/gojs/go.js",
 ];
 
 self.addEventListener("install", (event) => {
